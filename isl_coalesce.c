@@ -101,13 +101,15 @@ static int *eq_status_in(__isl_keep isl_basic_map *bmap_i,
 {
 	int k, l;
 	int *eq;
+	isl_ctx *ctx;
 	isl_size dim;
 
 	dim = isl_basic_map_dim(bmap_i, isl_dim_all);
 	if (dim < 0)
 		return NULL;
 
-	eq = isl_calloc_array(bmap_i->ctx, int, 2 * bmap_i->n_eq);
+	ctx = isl_basic_map_get_ctx(bmap_i);
+	eq = isl_calloc_array(ctx, int, 2 * bmap_i->n_eq);
 	if (!eq)
 		return NULL;
 
