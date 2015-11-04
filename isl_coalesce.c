@@ -134,8 +134,11 @@ static int *ineq_status_in(__isl_keep isl_basic_map *bmap_i,
 	struct isl_tab *tab_i, struct isl_tab *tab_j)
 {
 	int k;
-	int *ineq = isl_calloc_array(bmap_i->ctx, int, bmap_i->n_ineq);
+	int *ineq;
+	isl_ctx *ctx;
 
+	ctx = isl_basic_map_get_ctx(bmap_i);
+	ineq = isl_calloc_array(ctx, int, bmap_i->n_ineq);
 	if (!ineq)
 		return NULL;
 
