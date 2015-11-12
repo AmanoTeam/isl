@@ -738,11 +738,9 @@ __isl_give isl_local_space *isl_local_space_swap_div(
 	int offset;
 
 	ls = isl_local_space_cow(ls);
-	if (!ls)
-		return NULL;
-	if (a < 0 || a >= ls->div->n_row || b < 0 || b >= ls->div->n_row)
-		isl_die(isl_local_space_get_ctx(ls), isl_error_invalid,
-			"index out of bounds", return isl_local_space_free(ls));
+	if (isl_local_space_check_range(ls, isl_dim_div, a, 1) < 0 ||
+	    isl_local_space_check_range(ls, isl_dim_div, b, 1) < 0)
+		return isl_local_space_free(ls);
 	offset = ls->div->n_col - ls->div->n_row;
 	ls->div = isl_mat_swap_cols(ls->div, offset + a, offset + b);
 	ls->div = isl_mat_swap_rows(ls->div, a, b);
