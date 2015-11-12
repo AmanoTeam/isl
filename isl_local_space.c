@@ -372,12 +372,8 @@ __isl_give isl_aff *isl_local_space_get_div(__isl_keep isl_local_space *ls,
 {
 	isl_bool known;
 
-	if (!ls)
+	if (isl_local_space_check_range(ls, isl_dim_div, pos, 1) < 0)
 		return NULL;
-
-	if (pos < 0 || pos >= ls->div->n_row)
-		isl_die(isl_local_space_get_ctx(ls), isl_error_invalid,
-			"index out of bounds", return NULL);
 
 	known = isl_local_space_div_is_known(ls, pos);
 	if (known < 0)
