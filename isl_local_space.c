@@ -1087,9 +1087,8 @@ __isl_give isl_local_space *isl_local_space_substitute_seq(
 	if (!ls->div)
 		return isl_local_space_free(ls);
 
-	if (first + n > ls->div->n_row)
-		isl_die(isl_local_space_get_ctx(ls), isl_error_invalid,
-			"index out of bounds", return isl_local_space_free(ls));
+	if (isl_local_space_check_range(ls, isl_dim_div, first, n) < 0)
+		return isl_local_space_free(ls);
 
 	pos += isl_local_space_offset(ls, type);
 
