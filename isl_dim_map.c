@@ -67,6 +67,9 @@ void isl_dim_map_range(__isl_keep isl_dim_map *dim_map,
 	}
 }
 
+/* Mark the "n" variables of type "type" in "space" starting at "first"
+ * as being mapped to the variable range starting at "dst_pos" in "dim_map".
+ */
 void isl_dim_map_dim_range(__isl_keep isl_dim_map *dim_map,
 	__isl_keep isl_space *space, enum isl_dim_type type,
 	unsigned first, unsigned n, unsigned dst_pos)
