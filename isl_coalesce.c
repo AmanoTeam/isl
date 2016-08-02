@@ -100,20 +100,22 @@ static int *eq_status_in(__isl_keep isl_basic_map *bmap_i,
 	struct isl_tab *tab_j)
 {
 	int k, l;
+	isl_size n_eq;
 	int *eq;
 	isl_ctx *ctx;
 	isl_size dim;
 
 	dim = isl_basic_map_dim(bmap_i, isl_dim_all);
-	if (dim < 0)
+	n_eq = isl_basic_map_n_equality(bmap_i);
+	if (dim < 0 || n_eq < 0)
 		return NULL;
 
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	eq = isl_calloc_array(ctx, int, 2 * bmap_i->n_eq);
+	eq = isl_calloc_array(ctx, int, 2 * n_eq);
 	if (!eq)
 		return NULL;
 
-	for (k = 0; k < bmap_i->n_eq; ++k) {
+	for (k = 0; k < n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			isl_seq_neg(bmap_i->eq[k], bmap_i->eq[k], 1+dim);
 			eq[2 * k + l] = status_in(bmap_i->eq[k], tab_j);
