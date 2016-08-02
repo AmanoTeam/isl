@@ -134,15 +134,19 @@ static int *ineq_status_in(__isl_keep isl_basic_map *bmap_i,
 	struct isl_tab *tab_i, struct isl_tab *tab_j)
 {
 	int k;
+	isl_size n_ineq;
 	int *ineq;
 	isl_ctx *ctx;
 
+	n_ineq = isl_basic_map_n_inequality(bmap_i);
+	if (n_ineq < 0)
+		return NULL;
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	ineq = isl_calloc_array(ctx, int, bmap_i->n_ineq);
+	ineq = isl_calloc_array(ctx, int, n_ineq);
 	if (!ineq)
 		return NULL;
 
-	for (k = 0; k < bmap_i->n_ineq; ++k) {
+	for (k = 0; k < n_ineq; ++k) {
 		isl_bool red = isl_bool_false;
 
 		if (tab_i)
