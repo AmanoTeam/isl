@@ -307,6 +307,24 @@ static int count_ineq(struct isl_coalesce_stat *stat, int status)
 	return count(stat->ineq, stat->n_ineq, status);
 }
 
+/* Do all (halves of) equality constraints in the description
+ * of the basic map represented by "stat" have position "status"
+ * with respect to the other basic map?
+ */
+static int all_eq(struct isl_coalesce_stat *stat, int status)
+{
+	return all(stat->eq, 2 * stat->n_eq, status);
+}
+
+/* Do all inequality constraints in the description
+ * of the basic map represented by "stat" have position "status"
+ * with respect to the other basic map?
+ */
+static int all_ineq(struct isl_coalesce_stat *stat, int status)
+{
+	return all(stat->ineq, stat->n_ineq, status);
+}
+
 /* Are all non-redundant constraints of the basic map represented by "stat"
  * either valid or cut constraints with respect to the other basic map?
  */
@@ -2571,7 +2589,7 @@ static enum isl_change separating_equality(
 {
 	enum isl_change change = isl_change_none;
 
-	if (all(stat_j->stat.eq, 2 * stat_j->stat.n_eq, STATUS_VALID) &&
+	if (all_eq(&stat_j->stat, STATUS_VALID) &&
 	    all_ineq_valid_or_single_adj_ineq(&stat_j->stat))
 		change = is_adj_ineq_extension(stat_j, stat_i);
 
@@ -2695,12 +2713,12 @@ static enum isl_change coalesce_local_pair_reuse(
 	if (any_eq(&stat_j.stat, STATUS_SEPARATE))
 		return separating_equality(&stat_j, stat_i);
 
-	if (all(stat_i->stat.eq, 2 * stat_i->stat.n_eq, STATUS_VALID) &&
-	    all(stat_i->stat.ineq, stat_i->stat.n_ineq, STATUS_VALID)) {
+	if (all_eq(&stat_i->stat, STATUS_VALID) &&
+	    all_ineq(&stat_i->stat, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
-	} else if (all(stat_j.stat.eq, 2 * stat_j.stat.n_eq, STATUS_VALID) &&
-		   all(stat_j.stat.ineq, stat_j.stat.n_ineq, STATUS_VALID)) {
+	} else if (all_eq(&stat_j.stat, STATUS_VALID) &&
+		   all_ineq(&stat_j.stat, STATUS_VALID)) {
 		drop(info_i);
 		change = isl_change_drop_first;
 	} else if (any_eq(&stat_i->stat, STATUS_ADJ_EQ)) {
@@ -3505,8 +3523,8 @@ static enum isl_change coalesce_with_expanded_divs(
 	if (any_ineq(&stat_i.stat, STATUS_SEPARATE))
 		goto done;
 
-	if (all(stat_i.stat.eq, 2 * stat_i.stat.n_eq, STATUS_VALID) &&
-	    all(stat_i.stat.ineq, stat_i.stat.n_ineq, STATUS_VALID)) {
+	if (all_eq(&stat_i.stat, STATUS_VALID) &&
+	    all_ineq(&stat_i.stat, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
 	}
