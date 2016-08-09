@@ -2424,21 +2424,30 @@ static void set_eq_status_in(struct isl_coalesce_info *info,
  * (also represented by "tab_i", if not NULL)
  * with respect to the basic map represented by "tab_j".
  * If info->ineq has already been computed, then do not compute it again.
+ * Return isl_stat_error in case of failure.
  */
-static void set_bmap_ineq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
 	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_i,
 	struct isl_tab *tab_j)
 {
+	isl_size n_ineq;
+
 	if (info->ineq)
-		return;
+		return isl_stat_ok;
+	n_ineq = isl_basic_map_n_inequality(bmap_i);
+	if (n_ineq < 0)
+		return isl_stat_error;
 	info->ineq = ineq_status_in(bmap_i, tab_i, tab_j);
+	if (n_ineq && !info->ineq)
+		return isl_stat_error;
+	return isl_stat_ok;
 }
 
 /* Set info->ineq to the positions of the inequalities of info->bmap
  * with respect to the basic map represented by "tab".
  * If info->ineq has already been computed, then do not compute it again.
  */
-static void set_ineq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_ineq_status_in(struct isl_coalesce_info *info,
 	struct isl_tab *tab)
 {
 	return set_bmap_ineq_status_in(info, info->bmap, info->tab, tab);
@@ -2596,14 +2605,12 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 {
 	enum isl_change change = isl_change_none;
 
-	set_ineq_status_in(&info[i], info[j].tab);
-	if (info[i].bmap->n_ineq && !info[i].ineq)
+	if (set_ineq_status_in(&info[i], info[j].tab) < 0)
 		goto error;
 	if (any_ineq(&info[i], STATUS_SEPARATE))
 		goto done;
 
-	set_ineq_status_in(&info[j], info[i].tab);
-	if (info[j].bmap->n_ineq && !info[j].ineq)
+	if (set_ineq_status_in(&info[j], info[i].tab) < 0)
 		goto error;
 	if (any_ineq(&info[j], STATUS_SEPARATE))
 		goto done;
@@ -3427,8 +3434,7 @@ static enum isl_change coalesce_with_expanded_divs(
 	if (any_eq(info_i, STATUS_SEPARATE))
 		goto done;
 
-	set_bmap_ineq_status_in(info_i, bmap, NULL, info[j].tab);
-	if (bmap->n_ineq && !info_i->ineq)
+	if (set_bmap_ineq_status_in(info_i, bmap, NULL, info[j].tab) < 0)
 		goto error;
 	if (any_ineq(info_i, STATUS_SEPARATE))
 		goto done;
