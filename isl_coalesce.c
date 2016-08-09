@@ -2422,23 +2422,33 @@ static void init_status(struct isl_coalesce_info *info)
 /* Set info->eq to the positions of the equality constraints of "bmap"
  * with respect to the basic map represented by "tab".
  * If info->eq has already been computed, then do not compute it again.
+ * Return isl_stat_error in case of failure.
  */
-static void set_bmap_eq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
 	__isl_keep isl_basic_map *bmap, struct isl_tab *tab)
 {
+	isl_size n_eq;
+
 	if (info->eq)
-		return;
+		return isl_stat_ok;
+	n_eq = isl_basic_map_n_equality(bmap);
+	if (n_eq < 0)
+		return isl_stat_error;
 	info->eq = eq_status_in(bmap, tab);
+	if (n_eq && !info->eq)
+		return isl_stat_error;
+	return isl_stat_ok;
 }
 
 /* Set info->eq to the positions of the equalities of info->bmap
  * with respect to the basic map represented by "tab".
  * If info->eq has already been computed, then do not compute it again.
+ * Return isl_stat_error in case of failure.
  */
-static void set_eq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_eq_status_in(struct isl_coalesce_info *info,
 	struct isl_tab *tab)
 {
-	set_bmap_eq_status_in(info, info->bmap, tab);
+	return set_bmap_eq_status_in(info, info->bmap, tab);
 }
 
 /* Set info->ineq to the positions of the inequalities of info->bmap
@@ -2613,11 +2623,9 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 	if (any_ineq(&info[j], STATUS_SEPARATE))
 		goto done;
 
-	set_eq_status_in(&info[i], info[j].tab);
-	if (info[i].bmap->n_eq && !info[i].eq)
+	if (set_eq_status_in(&info[i], info[j].tab) < 0)
 		goto error;
-	set_eq_status_in(&info[j], info[i].tab);
-	if (info[j].bmap->n_eq && !info[j].eq)
+	if (set_eq_status_in(&info[j], info[i].tab) < 0)
 		goto error;
 
 	if (any_eq(&info[i], STATUS_SEPARATE))
@@ -3426,8 +3434,7 @@ static enum isl_change coalesce_with_expanded_divs(
 		goto error;
 
 	info_local.bmap = bmap;
-	set_bmap_eq_status_in(info_i, bmap, info[j].tab);
-	if (bmap->n_eq && !info_i->eq)
+	if (set_bmap_eq_status_in(info_i, bmap, info[j].tab) < 0)
 		goto error;
 	if (any_eq(info_i, STATUS_SEPARATE))
 		goto done;
