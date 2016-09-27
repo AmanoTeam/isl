@@ -10335,11 +10335,6 @@ __isl_give isl_map *isl_map_align_divs(__isl_take isl_map *map)
 	return isl_map_align_divs_internal(map);
 }
 
-__isl_give isl_set *isl_set_align_divs(__isl_take isl_set *set)
-{
-	return set_from_map(isl_map_align_divs_internal(set_to_map(set)));
-}
-
 /* Align the divs of the basic maps in "map" to those
  * of the basic maps in "list", as well as to the other basic maps in "map".
  * The elements in "list" are assumed to have known divs.
