@@ -3984,7 +3984,13 @@ using the following function.
 C<isl_pw_multi_aff_get_pw_aff> is an alternative name for
 C<isl_pw_multi_aff_get_at>.
 
-These expressions can be replaced using the following function.
+The number of these expressions can be obtained using the following function.
+
+	#include <isl/aff.h>
+	isl_size isl_pw_multi_aff_size(
+		__isl_keep isl_pw_multi_aff *pma);
+
+The expressions can be replaced using the following function.
 
 	#include <isl/aff.h>
 	__isl_give isl_pw_multi_aff *isl_pw_multi_aff_set_pw_aff(

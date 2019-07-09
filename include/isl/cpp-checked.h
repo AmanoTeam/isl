@@ -14552,7 +14552,7 @@ isl::checked::pw_multi_aff pw_aff::set_range_tuple(const std::string &id) const
 
 class size pw_aff::size() const
 {
-  return isl::checked::multi_pw_aff(*this).size();
+  return isl::checked::pw_multi_aff(*this).size();
 }
 
 isl::checked::space pw_aff::space() const
@@ -15558,7 +15558,8 @@ isl::checked::pw_multi_aff pw_multi_aff::set_range_tuple(const std::string &id) 
 
 class size pw_multi_aff::size() const
 {
-  return isl::checked::multi_pw_aff(*this).size();
+  auto res = isl_pw_multi_aff_size(get());
+  return manage(res);
 }
 
 isl::checked::space pw_multi_aff::space() const

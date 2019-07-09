@@ -19785,7 +19785,7 @@ unsigned pw_aff::size() const
 {
   if (!ptr)
     exception::throw_invalid("NULL input", __FILE__, __LINE__);
-  return isl::multi_pw_aff(*this).size();
+  return isl::pw_multi_aff(*this).size();
 }
 
 isl::space pw_aff::space() const
@@ -21427,7 +21427,12 @@ unsigned pw_multi_aff::size() const
 {
   if (!ptr)
     exception::throw_invalid("NULL input", __FILE__, __LINE__);
-  return isl::multi_pw_aff(*this).size();
+  auto saved_ctx = ctx();
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_pw_multi_aff_size(get());
+  if (res < 0)
+    exception::throw_last_error(saved_ctx);
+  return res;
 }
 
 isl::space pw_multi_aff::space() const

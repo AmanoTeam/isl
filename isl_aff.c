@@ -6212,6 +6212,14 @@ __isl_give isl_multi_aff *isl_multi_aff_lift(__isl_take isl_multi_aff *maff,
 	return maff;
 }
 
+/* Return the number of base expressions
+ * in each of the pieces of "pma".
+ */
+isl_size isl_pw_multi_aff_size(__isl_keep isl_pw_multi_aff *pma)
+{
+	return isl_space_dim(isl_pw_multi_aff_peek_space(pma), isl_dim_out);
+}
+
 #undef TYPE
 #define TYPE	isl_pw_multi_aff
 static
