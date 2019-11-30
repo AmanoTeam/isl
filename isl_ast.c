@@ -2981,6 +2981,23 @@ static __isl_give isl_printer *end_block(__isl_take isl_printer *p)
 	return p;
 }
 
+/* Print the type of the loop iterator of for node "node" to "p".
+ *
+ * The type is specified by the ast_iterator_type user option.
+ */
+static __isl_give isl_printer *print_for_c_iterator_type(
+	__isl_take isl_printer *p, __isl_keep isl_ast_node *node)
+{
+	isl_ctx *ctx;
+	const char *type;
+
+	ctx = isl_printer_get_ctx(p);
+	type = isl_options_get_ast_iterator_type(ctx);
+	p = isl_printer_print_str(p, type);
+
+	return p;
+}
+
 /* Print the for node "node".
  *
  * If the for node is degenerate, it is printed as
@@ -3006,16 +3023,14 @@ static __isl_give isl_printer *print_for_c(__isl_take isl_printer *p,
 {
 	isl_id *id;
 	const char *name;
-	const char *type;
 
-	type = isl_options_get_ast_iterator_type(isl_printer_get_ctx(p));
 	if (!node->u.f.degenerate) {
 		id = isl_ast_expr_get_id(node->u.f.iterator);
 		name = isl_id_get_name(id);
 		isl_id_free(id);
 		p = isl_printer_start_line(p);
 		p = isl_printer_print_str(p, "for (");
-		p = isl_printer_print_str(p, type);
+		p = print_for_c_iterator_type(p, node);
 		p = isl_printer_print_str(p, " ");
 		p = isl_printer_print_str(p, name);
 		p = isl_printer_print_str(p, " = ");
@@ -3035,7 +3050,7 @@ static __isl_give isl_printer *print_for_c(__isl_take isl_printer *p,
 		if (!in_block || in_list)
 			p = start_block(p);
 		p = isl_printer_start_line(p);
-		p = isl_printer_print_str(p, type);
+		p = print_for_c_iterator_type(p, node);
 		p = isl_printer_print_str(p, " ");
 		p = isl_printer_print_str(p, name);
 		p = isl_printer_print_str(p, " = ");
