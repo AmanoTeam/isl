@@ -1284,6 +1284,7 @@ class ast_node_for : public ast_node {
   inline isl::checked::ast_node get_body() const;
   inline isl::checked::ast_expr cond() const;
   inline isl::checked::ast_expr get_cond() const;
+  inline boolean has_iterator_type() const;
   inline isl::checked::ast_expr inc() const;
   inline isl::checked::ast_expr get_inc() const;
   inline isl::checked::ast_expr init() const;
@@ -1291,6 +1292,8 @@ class ast_node_for : public ast_node {
   inline boolean is_degenerate() const;
   inline isl::checked::ast_expr iterator() const;
   inline isl::checked::ast_expr get_iterator() const;
+  inline isl::checked::id iterator_type() const;
+  inline isl::checked::id get_iterator_type() const;
 };
 
 // declarations for isl::ast_node_if
@@ -7166,6 +7169,12 @@ isl::checked::ast_expr ast_node_for::get_cond() const
   return cond();
 }
 
+boolean ast_node_for::has_iterator_type() const
+{
+  auto res = isl_ast_node_for_has_iterator_type(get());
+  return manage(res);
+}
+
 isl::checked::ast_expr ast_node_for::inc() const
 {
   auto res = isl_ast_node_for_get_inc(get());
@@ -7203,6 +7212,17 @@ isl::checked::ast_expr ast_node_for::iterator() const
 isl::checked::ast_expr ast_node_for::get_iterator() const
 {
   return iterator();
+}
+
+isl::checked::id ast_node_for::iterator_type() const
+{
+  auto res = isl_ast_node_for_get_iterator_type(get());
+  return manage(res);
+}
+
+isl::checked::id ast_node_for::get_iterator_type() const
+{
+  return iterator_type();
 }
 
 inline std::ostream &operator<<(std::ostream &os, const ast_node_for &obj)

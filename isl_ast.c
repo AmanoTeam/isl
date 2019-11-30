@@ -1084,10 +1084,12 @@ __isl_give isl_ast_node *isl_ast_node_dup(__isl_keep isl_ast_node *node)
 		break;
 	case isl_ast_node_for:
 		dup->u.f.degenerate = node->u.f.degenerate;
+		dup->u.f.type = isl_id_copy(node->u.f.type);
 		dup->u.f.iterator = isl_ast_expr_copy(node->u.f.iterator);
 		dup->u.f.init = isl_ast_expr_copy(node->u.f.init);
 		dup->u.f.body = isl_ast_node_copy(node->u.f.body);
-		if (!dup->u.f.iterator || !dup->u.f.init || !dup->u.f.body)
+		if (!dup->u.f.iterator || !dup->u.f.init || !dup->u.f.body ||
+		    (node->u.f.type && !dup->u.f.type))
 			return isl_ast_node_free(dup);
 		if (node->u.f.degenerate)
 			break;
@@ -1145,6 +1147,7 @@ __isl_null isl_ast_node *isl_ast_node_free(__isl_take isl_ast_node *node)
 		isl_ast_node_free(node->u.i.else_node);
 		break;
 	case isl_ast_node_for:
+		isl_id_free(node->u.f.type);
 		isl_ast_expr_free(node->u.f.iterator);
 		isl_ast_expr_free(node->u.f.init);
 		isl_ast_expr_free(node->u.f.cond);
@@ -1223,6 +1226,17 @@ static isl_stat isl_ast_node_check_user(__isl_keep isl_ast_node *node)
 	return isl_ast_node_check_type(node, isl_ast_node_user,
 					"not a user node");
 }
+
+#undef NODE_TYPE
+#define NODE_TYPE	for
+#undef FIELD_NAME
+#define FIELD_NAME	iterator_type
+#undef FIELD_TYPE
+#define FIELD_TYPE	isl_id
+#undef FIELD
+#define FIELD		u.f.type
+static
+#include "isl_ast_node_set_field_templ.c"
 
 #undef NODE_TYPE
 #define NODE_TYPE	for
@@ -1323,6 +1337,31 @@ isl_bool isl_ast_node_for_is_degenerate(__isl_keep isl_ast_node *node)
 	if (isl_ast_node_check_for(node) < 0)
 		return isl_bool_error;
 	return isl_bool_ok(node->u.f.degenerate);
+}
+
+/* Does the given for node have a known loop iterator type?
+ */
+isl_bool isl_ast_node_for_has_iterator_type(__isl_keep isl_ast_node *node)
+{
+	if (isl_ast_node_check_for(node) < 0)
+		return isl_bool_error;
+	return isl_bool_ok(node->u.f.type != NULL);
+}
+
+/* Return the loop iterator type of the given for node.
+ */
+__isl_give isl_id *isl_ast_node_for_get_iterator_type(
+	__isl_keep isl_ast_node *node)
+{
+	isl_bool has_type;
+
+	has_type = isl_ast_node_for_has_iterator_type(node);
+	if (has_type < 0)
+		return NULL;
+	if (!has_type)
+		isl_die(isl_ast_node_get_ctx(node), isl_error_invalid,
+			"for node has no known iterator type", return NULL);
+	return isl_id_copy(node->u.f.type);
 }
 
 __isl_give isl_ast_expr *isl_ast_node_for_get_iterator(
@@ -2788,6 +2827,12 @@ static __isl_give isl_printer *print_ast_node_isl(__isl_take isl_printer *p,
 		p = isl_printer_yaml_next(p);
 		p = isl_printer_print_ast_expr(p, node->u.f.iterator);
 		p = isl_printer_yaml_next(p);
+		if (node->u.f.type) {
+			p = isl_printer_print_str(p, "type");
+			p = isl_printer_yaml_next(p);
+			p = isl_printer_print_id(p, node->u.f.type);
+			p = isl_printer_yaml_next(p);
+		}
 		if (node->u.f.degenerate) {
 			p = isl_printer_print_str(p, "value");
 			p = isl_printer_yaml_next(p);
@@ -2983,7 +3028,9 @@ static __isl_give isl_printer *end_block(__isl_take isl_printer *p)
 
 /* Print the type of the loop iterator of for node "node" to "p".
  *
- * The type is specified by the ast_iterator_type user option.
+ * If the for node has a known loop iterator type,
+ * then return this type.
+ * Otherwise return the type specified by the ast_iterator_type user option.
  */
 static __isl_give isl_printer *print_for_c_iterator_type(
 	__isl_take isl_printer *p, __isl_keep isl_ast_node *node)
@@ -2992,7 +3039,10 @@ static __isl_give isl_printer *print_for_c_iterator_type(
 	const char *type;
 
 	ctx = isl_printer_get_ctx(p);
-	type = isl_options_get_ast_iterator_type(ctx);
+	if (node->u.f.type)
+		type = isl_id_get_name(node->u.f.type);
+	else
+		type = isl_options_get_ast_iterator_type(ctx);
 	p = isl_printer_print_str(p, type);
 
 	return p;
@@ -3338,7 +3388,7 @@ static __isl_give isl_ast_node *read_for(__isl_keep isl_stream *s)
 	isl_ast_node *node;
 	char *key;
 	isl_bool more;
-	int is_value, is_init;
+	int is_type, is_value, is_init;
 
 	expr = isl_stream_read_ast_expr(s);
 	id = isl_ast_expr_id_get_id(expr);
@@ -3353,6 +3403,21 @@ static __isl_give isl_ast_node *read_for(__isl_keep isl_stream *s)
 	key = next_key(s);
 	if (!key)
 		return isl_ast_node_free(node);
+	is_type = !strcmp(key, "type");
+	if (is_type) {
+		free(key);
+		if (isl_stream_yaml_next(s) < 0)
+			return isl_ast_node_free(node);
+		id = isl_stream_read_id(s);
+		if (!id)
+			return isl_ast_node_free(node);
+		node = isl_ast_node_for_set_iterator_type(node, id);
+		if (isl_stream_yaml_next(s) < 0)
+			return isl_ast_node_free(node);
+		key = next_key(s);
+		if (!key)
+			return isl_ast_node_free(node);
+	}
 	is_value = !strcmp(key, "value");
 	is_init = !strcmp(key, "init");
 	free(key);

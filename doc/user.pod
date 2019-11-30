@@ -11850,6 +11850,10 @@ one of the elements that is visited by the AST.
 Each type of node has its own additional properties.
 
 	#include <isl/ast.h>
+	isl_bool isl_ast_node_for_has_iterator_type(
+		__isl_keep isl_ast_node *node);
+	__isl_give isl_id *isl_ast_node_for_get_iterator_type(
+		__isl_keep isl_ast_node *node);
 	__isl_give isl_ast_expr *isl_ast_node_for_get_iterator(
 		__isl_keep isl_ast_node *node);
 	__isl_give isl_ast_expr *isl_ast_node_for_get_init(
@@ -12452,6 +12456,7 @@ call C<isl_ast_node_for_print> from within the callback set by
 C<isl_ast_print_options_set_print_for>.
 
 The following option determines the type to be used for iterators
+of for-nodes that have no known iterator type
 while printing the AST.
 
 	isl_stat isl_options_set_ast_iterator_type(

@@ -52,6 +52,7 @@ __isl_give isl_ast_expr *isl_stream_read_ast_expr(__isl_keep isl_stream *s);
 
 /* A node is either a block, an if, a for, a user node or a mark node.
  * "else_node" is NULL if the if node does not have an else branch.
+ * "type" is NULL if no information is available about the loop iterator type.
  * "cond" and "inc" are NULL for degenerate for nodes.
  * In case of a mark node, "mark" is the mark and "node" is the marked node.
  */
@@ -72,6 +73,7 @@ struct isl_ast_node {
 		} i;
 		struct {
 			unsigned degenerate : 1;
+			isl_id *type;
 			isl_ast_expr *iterator;
 			isl_ast_expr *init;
 			isl_ast_expr *cond;

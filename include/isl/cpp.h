@@ -1350,6 +1350,7 @@ class ast_node_for : public ast_node {
   inline isl::ast_node get_body() const;
   inline isl::ast_expr cond() const;
   inline isl::ast_expr get_cond() const;
+  inline bool has_iterator_type() const;
   inline isl::ast_expr inc() const;
   inline isl::ast_expr get_inc() const;
   inline isl::ast_expr init() const;
@@ -1357,6 +1358,8 @@ class ast_node_for : public ast_node {
   inline bool is_degenerate() const;
   inline isl::ast_expr iterator() const;
   inline isl::ast_expr get_iterator() const;
+  inline isl::id iterator_type() const;
+  inline isl::id get_iterator_type() const;
 };
 
 // declarations for isl::ast_node_if
@@ -8136,6 +8139,18 @@ isl::ast_expr ast_node_for::get_cond() const
   return cond();
 }
 
+bool ast_node_for::has_iterator_type() const
+{
+  if (!ptr)
+    exception::throw_invalid("NULL input", __FILE__, __LINE__);
+  auto saved_ctx = ctx();
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_ast_node_for_has_iterator_type(get());
+  if (res < 0)
+    exception::throw_last_error(saved_ctx);
+  return res;
+}
+
 isl::ast_expr ast_node_for::inc() const
 {
   if (!ptr)
@@ -8197,6 +8212,23 @@ isl::ast_expr ast_node_for::iterator() const
 isl::ast_expr ast_node_for::get_iterator() const
 {
   return iterator();
+}
+
+isl::id ast_node_for::iterator_type() const
+{
+  if (!ptr)
+    exception::throw_invalid("NULL input", __FILE__, __LINE__);
+  auto saved_ctx = ctx();
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_ast_node_for_get_iterator_type(get());
+  if (!res)
+    exception::throw_last_error(saved_ctx);
+  return manage(res);
+}
+
+isl::id ast_node_for::get_iterator_type() const
+{
+  return iterator_type();
 }
 
 inline std::ostream &operator<<(std::ostream &os, const ast_node_for &obj)
