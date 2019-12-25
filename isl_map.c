@@ -11307,19 +11307,23 @@ __isl_give isl_basic_map *isl_basic_map_product(
 {
 	isl_space *space_result = NULL;
 	struct isl_basic_map *bmap;
-	unsigned in1, in2, out1, out2, nparam, total, pos;
+	isl_size in1, in2, out1, out2, nparam;
+	unsigned total, pos;
 	struct isl_dim_map *dim_map1, *dim_map2;
 
 	if (isl_basic_map_check_equal_params(bmap1, bmap2) < 0)
 		goto error;
-	space_result = isl_space_product(isl_space_copy(bmap1->dim),
-						   isl_space_copy(bmap2->dim));
 
 	in1 = isl_basic_map_dim(bmap1, isl_dim_in);
 	in2 = isl_basic_map_dim(bmap2, isl_dim_in);
 	out1 = isl_basic_map_dim(bmap1, isl_dim_out);
 	out2 = isl_basic_map_dim(bmap2, isl_dim_out);
 	nparam = isl_basic_map_dim(bmap1, isl_dim_param);
+	if (in1 < 0 || in2 < 0 || out1 < 0 || out2 < 0 || nparam < 0)
+		goto error;
+
+	space_result = isl_space_product(isl_space_copy(bmap1->dim),
+						   isl_space_copy(bmap2->dim));
 
 	total = nparam + in1 + in2 + out1 + out2 + bmap1->n_div + bmap2->n_div;
 	dim_map1 = isl_dim_map_alloc(bmap1->ctx, total);
