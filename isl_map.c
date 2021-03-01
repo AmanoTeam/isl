@@ -12125,7 +12125,7 @@ static isl_bool has_any_bound(__isl_keep isl_map *map,
 	return isl_bool_false;
 }
 
-/* Return 1 if the specified dim is involved in any lower bound.
+/* Return isl_bool_true if the specified dim is involved in any lower bound.
  */
 isl_bool isl_set_dim_has_any_lower_bound(__isl_keep isl_set *set,
 	enum isl_dim_type type, unsigned pos)
@@ -12134,7 +12134,7 @@ isl_bool isl_set_dim_has_any_lower_bound(__isl_keep isl_set *set,
 				&isl_basic_map_dim_has_lower_bound);
 }
 
-/* Return 1 if the specified dim is involved in any upper bound.
+/* Return isl_bool_true if the specified dim is involved in any upper bound.
  */
 isl_bool isl_set_dim_has_any_upper_bound(__isl_keep isl_set *set,
 	enum isl_dim_type type, unsigned pos)
@@ -12165,7 +12165,8 @@ static isl_bool has_bound(__isl_keep isl_map *map,
 	return isl_bool_true;
 }
 
-/* Return 1 if the specified dim has a lower bound (in each of its basic sets).
+/* Return isl_bool_true if the specified dim has a lower bound
+ * (in each of its basic sets).
  */
 isl_bool isl_set_dim_has_lower_bound(__isl_keep isl_set *set,
 	enum isl_dim_type type, unsigned pos)
@@ -12173,7 +12174,8 @@ isl_bool isl_set_dim_has_lower_bound(__isl_keep isl_set *set,
 	return has_bound(set, type, pos, &isl_basic_map_dim_has_lower_bound);
 }
 
-/* Return 1 if the specified dim has an upper bound (in each of its basic sets).
+/* Return isl_bool_true if the specified dim has an upper bound
+ * (in each of its basic sets).
  */
 isl_bool isl_set_dim_has_upper_bound(__isl_keep isl_set *set,
 	enum isl_dim_type type, unsigned pos)
