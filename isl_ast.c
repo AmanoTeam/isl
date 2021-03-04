@@ -284,6 +284,48 @@ __isl_give isl_ast_expr *isl_ast_expr_drop_outer_cast(
 	return arg;
 }
 
+/* Given a cast expression "expr", remove the cast in-place.
+ *
+ * That is, any reference to "expr" is replaced by the expression
+ * that was originally being cast.
+ *
+ * All fields of "expr" are freed and then replaced by those
+ * of its argument.  The argument itself is subsequently freed.
+ * This requires the argument to have a single reference.
+ * The reference count of the original expression also
+ * needs to be preserved since all references of
+ * this original expression now point to the same expression
+ * with its fields replaced to match its original argument.
+ */
+__isl_give isl_ast_expr *isl_ast_expr_drop_cast_inplace(
+	__isl_take isl_ast_expr *expr)
+{
+	int ref;
+	isl_bool cast;
+	isl_ast_expr *arg;
+
+	cast = is_cast(expr);
+	if (cast < 0)
+		return isl_ast_expr_free(expr);
+	if (!cast)
+		isl_die(isl_ast_expr_get_ctx(expr), isl_error_internal,
+			"expression is not a cast",
+			return isl_ast_expr_free(expr));
+
+	arg = isl_ast_expr_op_get_arg(expr, 1);
+	arg = isl_ast_expr_cow(arg);
+	if (!arg)
+		return isl_ast_expr_free(expr);
+
+	ref = expr->ref;
+	isl_ast_expr_clear(expr);
+	*expr = *arg;
+	expr->ref = ref;
+	free(arg);
+
+	return expr;
+}
+
 isl_ctx *isl_ast_expr_get_ctx(__isl_keep isl_ast_expr *expr)
 {
 	return expr ? expr->ctx : NULL;

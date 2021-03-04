@@ -108,6 +108,10 @@ libisl_la_SOURCES = \
 	isl_ast_codegen.c \
 	isl_ast_graft.c \
 	isl_ast_graft_private.h \
+	isl_ast_type_cast_cache.c \
+	isl_ast_type_cast_cache.h \
+	isl_ast_type_names.c \
+	isl_ast_type_names.h \
 	isl_basis_reduction.h \
 	basis_reduction_tab.c \
 	isl_bernstein.c \

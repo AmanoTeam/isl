@@ -660,7 +660,8 @@ static __isl_give isl_pw_aff_list *upper_bounds(
 }
 
 /* Return an isl_ast_expr that performs the reduction of type "type"
- * on AST expressions corresponding to the elements in "list".
+ * on AST expressions corresponding to the elements in "list",
+ * evaluated in (at least) "list_type".
  *
  * The list is assumed to contain at least one element.
  * If the list contains exactly one element, then the returned isl_ast_expr
@@ -669,7 +670,8 @@ static __isl_give isl_pw_aff_list *upper_bounds(
  * using a fairly arbitrary but hopefully reasonably stable order.
  */
 static __isl_give isl_ast_expr *reduce_list(enum isl_ast_expr_op_type type,
-	__isl_keep isl_pw_aff_list *list, __isl_keep isl_ast_build *build)
+	__isl_keep isl_pw_aff_list *list, __isl_keep isl_id *list_type,
+	__isl_keep isl_ast_build *build)
 {
 	int i;
 	isl_size n;
@@ -681,8 +683,9 @@ static __isl_give isl_ast_expr *reduce_list(enum isl_ast_expr_op_type type,
 		return NULL;
 
 	if (n == 1)
-		return isl_ast_build_expr_from_pw_aff_internal(build,
-				isl_pw_aff_list_get_pw_aff(list, 0));
+		return isl_ast_build_expr_from_pw_aff_internal_typed(build,
+				isl_pw_aff_list_get_pw_aff(list, 0),
+				isl_id_copy(list_type));
 
 	ctx = isl_pw_aff_list_get_ctx(list);
 	expr = isl_ast_expr_alloc_op(ctx, type, n);
@@ -695,8 +698,9 @@ static __isl_give isl_ast_expr *reduce_list(enum isl_ast_expr_op_type type,
 	for (i = 0; i < n; ++i) {
 		isl_ast_expr *expr_i;
 
-		expr_i = isl_ast_build_expr_from_pw_aff_internal(build,
-				isl_pw_aff_list_get_pw_aff(list, i));
+		expr_i = isl_ast_build_expr_from_pw_aff_internal_typed(build,
+				isl_pw_aff_list_get_pw_aff(list, i),
+				isl_id_copy(list_type));
 		expr = isl_ast_expr_op_add_arg(expr, expr_i);
 	}
 
@@ -754,6 +758,51 @@ static __isl_give isl_set *add_implied_guards(__isl_take isl_set *guard,
 	return guard;
 }
 
+/* Return the first type in the list of type names
+ * that covers the values attained by "value"
+ * for the degenerate loop iterator at the current depth.
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+static __isl_give isl_id *degenerate_for_node_type(
+	__isl_keep isl_pw_aff *value, __isl_keep isl_ast_build *build)
+{
+	return isl_ast_build_get_pw_aff_type(build, value);
+}
+
+/* Set the iterator type of the for-node "node" to "type",
+ * provided it does not represent the absence of type information.
+ */
+static void set_loop_iterator_type(__isl_keep isl_ast_node *node,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	if (type != isl_ast_build_peek_no_type(build))
+		node->u.f.type = isl_id_copy(type);
+}
+
+/* Given that the loop iterator at the current depth is of type "type",
+ * try and remove any redundant casts applied to this loop iterator
+ * that may have been introduced before the type was known.
+ * Additionally, remove all casts applied to the loop iterator
+ * from the type cast cache, if any, to ensure the casts
+ * do not get removed later based on type information
+ * of some other loop iterator with the same identifier.
+ *
+ * If no type information is available, then no casts can be removed.
+ */
+static isl_stat simplify_and_pop_type_cast_cache(__isl_take isl_id *type,
+	__isl_keep isl_ast_build *build)
+{
+	if (type != isl_ast_build_peek_no_type(build) &&
+	    isl_ast_build_exploit_iterator_type(build, type) < 0)
+		type = isl_id_free(type);
+	isl_id_free(type);
+
+	if (!type)
+		return isl_stat_error;
+	return isl_ast_build_pop_type_cast_cache(build);
+}
+
 /* Update "graft" based on "sub_build" for the degenerate case.
  *
  * "build" is the build in which graft->node was created
@@ -762,13 +811,19 @@ static __isl_give isl_set *add_implied_guards(__isl_take isl_set *guard,
  *
  * We set the initialization part of the for loop to the single
  * value attained by the current dimension.
+ * The loop iterator type is based on the same value and
+ * is used to evaluate the expression.
  * The increment and condition are not strictly needed as they are known
  * to be "1" and "iterator <= value" respectively.
+ *
+ * Remove any redundant casts of the loop iterator based on its type and
+ * remove the loop iterator from the type cast cache.
  */
 static __isl_give isl_ast_graft *refine_degenerate(
 	__isl_take isl_ast_graft *graft, __isl_keep isl_ast_build *build,
 	__isl_keep isl_ast_build *sub_build)
 {
+	isl_id *type;
 	isl_pw_aff *value;
 	isl_ast_expr *init;
 
@@ -776,10 +831,13 @@ static __isl_give isl_ast_graft *refine_degenerate(
 		return isl_ast_graft_free(graft);
 
 	value = isl_pw_aff_copy(sub_build->value);
+	type = degenerate_for_node_type(value, build);
 
-	init = isl_ast_build_expr_from_pw_aff_internal(build, value);
+	set_loop_iterator_type(graft->node, type, build);
+	init = isl_ast_build_expr_from_pw_aff_internal_typed(build,
+						value, isl_id_copy(type));
 	graft->node = isl_ast_node_for_set_init(graft->node, init);
-	if (!graft->node)
+	if (simplify_and_pop_type_cast_cache(type, build) < 0 || !graft->node)
 		return isl_ast_graft_free(graft);
 
 	return graft;
@@ -972,8 +1030,244 @@ static __isl_give isl_pw_aff_list *list_add_one(
 	return list;
 }
 
+/* Return a list containing a single piecewise affine expression
+ * for the schedule iterator corresponding
+ * to the current depth in terms of the (internal) schedule space.
+ */
+static __isl_give isl_pw_aff_list *pw_aff_list_iterator(
+	__isl_keep isl_ast_build *build)
+{
+	isl_pw_aff *iterator;
+
+	iterator = isl_pw_aff_from_aff(isl_ast_build_get_iterator(build));
+	return isl_pw_aff_list_from_pw_aff(iterator);
+}
+
+/* Construct a set with lower bounds on the loop iterator at the current depth
+ * described by "lower".
+ *
+ * In particular, construct a set with constraints
+ *
+ *	lower <= iterator
+ */
+static __isl_give isl_set *construct_lower_set(
+	__isl_keep isl_pw_aff_list *lower, __isl_keep isl_ast_build *build)
+{
+	isl_pw_aff_list *var;
+
+	var = pw_aff_list_iterator(build);
+	return isl_pw_aff_list_le_set(isl_pw_aff_list_copy(lower), var);
+}
+
+/* Return a copy of "set" with variable i at position "pos"
+ * replaced by i + val.
+ */
+static __isl_give isl_set *shift_at(__isl_keep isl_set *set,
+	unsigned pos, __isl_take isl_val *val)
+{
+	isl_space *space;
+	isl_multi_aff *shift;
+	isl_multi_val *ma;
+
+	set = isl_set_copy(set);
+	space = isl_set_get_space(set);
+	ma = isl_multi_val_zero(isl_space_copy(space));
+	ma = isl_multi_val_set_val(ma, pos, val);
+	shift = isl_multi_aff_identity_on_domain_space(space);
+	shift = isl_multi_aff_add_constant_multi_val(shift, ma);
+	set = isl_set_preimage_multi_aff(set, shift);
+	return set;
+}
+
+/* Construct a set with upper bounds on the loop iterator at the current depth.
+ * If "use_list" is set, then the upper bounds are described by "upper_list".
+ * Otherwise, they are described by "upper_set".
+ * However, these are bounds on the value of the iterator inside
+ * the loop body.  The set returned by this function also includes
+ * the value attained after the last increment.
+ *
+ * In particular, if "use_list" is unset, then return "upper_set"
+ * with the iterator replaced by iterator - stride.
+ * Otherwise, construct a set with constraints
+ *
+ *	iterator - stride <= upper
+ *
+ * Note that the stride is always non-negative.
+ */
+static __isl_give isl_set *construct_upper_set(int use_list,
+	__isl_keep isl_pw_aff_list *upper_list, __isl_keep isl_set *upper_set,
+	__isl_keep isl_ast_build *build)
+{
+	isl_size depth;
+	isl_val *stride;
+	isl_pw_aff *iterator;
+	isl_pw_aff_list *var;
+
+	depth = isl_ast_build_get_depth(build);
+	if (depth < 0)
+		return NULL;
+	stride = isl_ast_build_get_stride(build, depth);
+
+	if (!use_list)
+		return shift_at(upper_set, depth, isl_val_neg(stride));
+
+	iterator = isl_pw_aff_from_aff(isl_ast_build_get_iterator(build));
+	iterator = isl_pw_aff_add_constant_val(iterator, isl_val_neg(stride));
+	var = isl_pw_aff_list_from_pw_aff(iterator);
+	return isl_pw_aff_list_le_set(var, isl_pw_aff_list_copy(upper_list));
+}
+
+/* Construct a set with upper bounds on the loop iterator at the current depth.
+ * If "use_list" is set, then the upper bounds are described by "upper_list".
+ * Otherwise, they are described by "upper_set".
+ * However, these are bounds on the value of the iterator inside
+ * the loop body.  The set returned by this function also includes
+ * the value attained after the last increment as well as
+ * the initial value, in case the loop is never executed and there is
+ * no last increment.
+ *
+ * Construct the constraints in terms of the iterator before
+ * the latest increment and combine it with the iterator being
+ * less than or equal to the initial value.
+ */
+static __isl_give isl_set *construct_full_upper_set(
+	__isl_keep isl_pw_aff_list *lower,
+	int use_list, __isl_keep isl_pw_aff_list *upper_list,
+	__isl_keep isl_set *upper_set, __isl_keep isl_ast_build *build)
+{
+	isl_set *upper, *init;
+	isl_pw_aff *iterator, *max;
+
+	upper = construct_upper_set(use_list, upper_list, upper_set, build);
+
+	iterator = isl_pw_aff_from_aff(isl_ast_build_get_iterator(build));
+	max = isl_pw_aff_list_max(isl_pw_aff_list_copy(lower));
+	init = isl_pw_aff_le_set(iterator, max);
+
+	return isl_set_union(upper, init);
+}
+
+/* Information for determining the type of a loop iterator.
+ *
+ * "perform" is set if any typing information is available.
+ * The remaining fields are only set if this field is set to isl_bool_true.
+ *
+ * "lower_set" describes the lower bounds on the value of the loop iterator.
+ * "upper_set" describes the upper bounds on the value of the loop iterator.
+ * Note that the latter includes the value that the iterator may hold
+ * after the final increment as well as the initial value of the iterator.
+ */
+struct isl_ast_typing {
+	isl_bool perform;
+
+	isl_set *lower_set;
+	isl_set *upper_set;
+};
+
+/* Initialize "typing" based on information on the bounds of a loop.
+ * "lower" describes the lower bounds of the loop.
+ * If "use_list" is set, then the upper bounds are described by "upper_list".
+ * Otherwise, they are described by "upper_set".
+ *
+ * Construct sets describing the lower and upper bounds on the loop iterator
+ * (in the loop header, rather than the loop body).
+ */
+static isl_stat isl_ast_typing_init(struct isl_ast_typing *typing,
+	__isl_keep isl_pw_aff_list *lower,
+	int use_list, __isl_keep isl_pw_aff_list *upper_list,
+	__isl_keep isl_set *upper_set, __isl_keep isl_ast_build *build)
+{
+	typing->perform = isl_ast_build_has_type_names(build);
+	if (typing->perform < 0)
+		return isl_stat_error;
+	if (!typing->perform)
+		return isl_stat_ok;
+
+	typing->lower_set = construct_lower_set(lower, build);
+	typing->upper_set = construct_full_upper_set(lower,
+					use_list, upper_list, upper_set, build);
+
+	return isl_stat_ok;
+}
+
+/* Free all memory allocated for "typing".
+ */
+static void isl_ast_typing_clear(struct isl_ast_typing *typing)
+{
+	if (!typing->perform)
+		return;
+
+	isl_set_free(typing->lower_set);
+	isl_set_free(typing->upper_set);
+}
+
+/* Add a piecewise expression corresponding to "aff" on "domain" to "list" and
+ * return the extended list.
+ */
+static __isl_give isl_pw_aff_list *add_aff_on(__isl_keep isl_pw_aff_list *list,
+	__isl_keep isl_aff *aff, __isl_keep isl_set *domain)
+{
+	isl_pw_aff *pa;
+
+	pa = isl_pw_aff_alloc(isl_set_copy(domain), isl_aff_copy(aff));
+	list = isl_pw_aff_list_copy(list);
+	list = isl_pw_aff_list_add(list, pa);
+
+	return list;
+}
+
+/* Return a type that can be used to evaluate every expression in "list",
+ * using the information in "typing".
+ * If "include_iterator" is set, then the type can also store every
+ * value of the current loop iterator.
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ *
+ * If no typing is being performed, then directly return the identifier
+ * representing the absence of type information.
+ *
+ * The elements in "list" are used to determine both the upper and
+ * the lower bound on the type.  If the loop iterator is included,
+ * then a separate expression is constructed for the lower and the upper bound.
+ */
+static __isl_give isl_id *get_list_type(struct isl_ast_typing *typing,
+	__isl_keep isl_pw_aff_list *list,
+	int include_iterator, __isl_keep isl_ast_build *build)
+{
+	isl_id *type;
+	isl_ast_type_names *type_names;
+	isl_pw_aff_list *lower_list, *upper_list;
+
+	if (!typing->perform)
+		return isl_ast_build_get_no_type(build);
+
+	lower_list = list;
+	upper_list = list;
+	if (include_iterator) {
+		isl_aff *aff;
+
+		aff = isl_ast_build_get_iterator(build);
+		lower_list = add_aff_on(lower_list, aff, typing->lower_set);
+		upper_list = add_aff_on(upper_list, aff, typing->upper_set);
+		isl_aff_free(aff);
+	}
+
+	type_names = isl_ast_build_peek_type_names(build);
+	type = isl_ast_type_names_get_pw_aff_list_bounds_type(type_names,
+						lower_list, upper_list, build);
+
+	if (include_iterator) {
+		isl_pw_aff_list_free(lower_list);
+		isl_pw_aff_list_free(upper_list);
+	}
+
+	return type;
+}
+
 /* Set the condition part of the for node graft->node in case
  * the upper bound is represented as a list of piecewise affine expressions.
+ * "typing" contains information used for determining the type
+ * in which to evaluate the condition.
  *
  * In particular, set the condition to
  *
@@ -984,12 +1278,18 @@ static __isl_give isl_pw_aff_list *list_add_one(
  *
  *	iterator < min(list of (upper bound + 1)s)
  *
+ * The type used for evaluating the expression needs to be able to hold
+ * every value of every element in the list as well as every value
+ * of the iterator.
  */
 static __isl_give isl_ast_graft *set_for_cond_from_list(
+	struct isl_ast_typing *typing,
 	__isl_take isl_ast_graft *graft, __isl_keep isl_pw_aff_list *list,
 	__isl_keep isl_ast_build *build)
 {
 	int neg;
+	isl_id *list_type;
+	isl_aff *it;
 	isl_ast_expr *bound, *iterator, *cond;
 	enum isl_ast_expr_op_type type = isl_ast_expr_op_le;
 
@@ -1005,8 +1305,10 @@ static __isl_give isl_ast_graft *set_for_cond_from_list(
 		type = isl_ast_expr_op_lt;
 	}
 
-	bound = reduce_list(isl_ast_expr_op_min, list, build);
-	iterator = isl_ast_expr_copy(graft->node->u.f.iterator);
+	list_type = get_list_type(typing, list, 1, build);
+	bound = reduce_list(isl_ast_expr_op_min, list, list_type, build);
+	it = isl_ast_build_get_iterator(build);
+	iterator = isl_ast_expr_from_aff_typed(it, list_type, build);
 	cond = isl_ast_expr_alloc_binary(type, iterator, bound);
 	graft->node = isl_ast_node_for_set_cond(graft->node, cond);
 
@@ -1016,10 +1318,41 @@ static __isl_give isl_ast_graft *set_for_cond_from_list(
 	return graft;
 }
 
+/* Construct a build for determining the evaluation type
+ * for the upper bound using the information in "typing".
+ * This is only relevant if typing information is available.
+ *
+ * The bounds on the current loop iterator need to be included
+ * in the generated constraints to be able to determine
+ * the type of constraints involving this loop iterator.
+ * Note that the upper bound on the iterator is different
+ * from the one that is used during the construction of the body
+ * of the loop since it includes the value of the iterator
+ * after the last increment.
+ * This also ensures that the condition imposing the upper bound
+ * is not trivially satisfied.
+ */
+static __isl_give isl_ast_build *upper_bound_build(
+	struct isl_ast_typing *typing, __isl_keep isl_ast_build *build)
+{
+	isl_set *bounds;
+
+	build = isl_ast_build_copy(build);
+	if (!typing->perform)
+		return build;
+	bounds = isl_set_copy(typing->lower_set);
+	bounds = isl_set_intersect(bounds, isl_set_copy(typing->upper_set));
+	build = isl_ast_build_restrict_generated(build, bounds);
+	return build;
+}
+
 /* Set the condition part of the for node graft->node in case
  * the upper bound is represented as a set.
+ * "typing" contains information used for determining the type
+ * in which to evaluate the condition.
  */
 static __isl_give isl_ast_graft *set_for_cond_from_set(
+	struct isl_ast_typing *typing,
 	__isl_take isl_ast_graft *graft, __isl_keep isl_set *set,
 	__isl_keep isl_ast_build *build)
 {
@@ -1028,8 +1361,10 @@ static __isl_give isl_ast_graft *set_for_cond_from_set(
 	if (!graft)
 		return NULL;
 
+	build = upper_bound_build(typing, build);
 	cond = isl_ast_build_expr_from_set_internal(build, isl_set_copy(set));
 	graft->node = isl_ast_node_for_set_cond(graft->node, cond);
+	isl_ast_build_free(build);
 	if (!graft->node)
 		return isl_ast_graft_free(graft);
 	return graft;
@@ -1084,35 +1419,90 @@ static int use_upper_bound_list(isl_ctx *ctx, int n_upper,
 		return isl_set_dim_has_upper_bound(domain, isl_dim_set, depth);
 }
 
+/* Return the first type in the list of type names
+ * that covers the values attained
+ * by the loop iterator at the current depth.
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ * The lower and upper bounds on the loop iterator are specified by "typing".
+ *
+ * Determine the type using isl_ast_type_names_get_iterator_type.
+ */
+static __isl_give isl_id *for_node_type(struct isl_ast_typing *typing,
+	__isl_keep isl_ast_build *build)
+{
+	isl_ast_type_names *type_names;
+	isl_id *type;
+
+	if (!typing->perform)
+		return isl_ast_build_get_no_type(build);
+
+	type_names = isl_ast_build_peek_type_names(build);
+
+	type = isl_ast_type_names_get_iterator_type(type_names,
+			typing->lower_set, typing->upper_set, build);
+
+	return type;
+}
+
 /* Fill in the expressions of the for node in graft->node.
  *
  * In particular,
  * - set the initialization part of the loop to the maximum of the lower bounds
  * - extract the increment from the stride of the current dimension
  * - construct the for condition either based on a list of upper bounds
- *	or on a set of upper bound constraints.
+ *	or on a set of upper bound constraints
+ * - set the loop iterator type based on the lower and upper bounds.
+ *
+ * The type used for evaluating the initialization needs to be able to hold
+ * every value of every lower bound but it does not need to be able to hold
+ * every value of the iterator itself since the initial value is simply
+ * assigned to the loop iterator and never compared to it.
+ *
+ * Any outermost cast on the initialization is removed since
+ * there is no risk of the initialization getting promoted to the wrong type.
+ *
+ * After constructing all the expressions,
+ * remove any redundant casts of the loop iterator based on its type and
+ * remove the loop iterator from the type cast cache.
  */
 static __isl_give isl_ast_graft *set_for_node_expressions(
 	__isl_take isl_ast_graft *graft, __isl_keep isl_pw_aff_list *lower,
 	int use_list, __isl_keep isl_pw_aff_list *upper_list,
 	__isl_keep isl_set *upper_set, __isl_keep isl_ast_build *build)
 {
+	struct isl_ast_typing typing;
+	isl_id *type, *list_type;
 	isl_ast_expr *init;
 
 	if (!graft)
 		return NULL;
+	if (isl_ast_typing_init(&typing, lower, use_list, upper_list, upper_set,
+				build) < 0)
+		return isl_ast_graft_free(graft);
 
-	init = reduce_list(isl_ast_expr_op_max, lower, build);
+	type = for_node_type(&typing, build);
+	set_loop_iterator_type(graft->node, type, build);
+	list_type = get_list_type(&typing, lower, 0, build);
+	init = reduce_list(isl_ast_expr_op_max, lower, list_type, build);
+	init = isl_ast_expr_drop_outer_cast(init);
 	graft->node = isl_ast_node_for_set_init(graft->node, init);
+	isl_id_free(list_type);
 	graft->node = isl_ast_node_for_set_inc(graft->node, for_inc(build));
 
-	if (!graft->node)
+	if (!type || !graft->node)
 		graft = isl_ast_graft_free(graft);
 
 	if (use_list)
-		graft = set_for_cond_from_list(graft, upper_list, build);
+		graft = set_for_cond_from_list(&typing, graft, upper_list,
+									build);
 	else
-		graft = set_for_cond_from_set(graft, upper_set, build);
+		graft = set_for_cond_from_set(&typing, graft, upper_set, build);
+
+	isl_ast_typing_clear(&typing);
+
+	if (simplify_and_pop_type_cast_cache(type, build) < 0)
+		graft = isl_ast_graft_free(graft);
 
 	return graft;
 }
@@ -1321,6 +1711,11 @@ static __isl_give isl_ast_graft *refine_generic(
 /* Create a for node for the current level.
  *
  * Mark the for node degenerate if "degenerate" is set.
+ *
+ * Remove all casts applied to any previous loop iterator
+ * with the same identifier from the type cast cache,
+ * to ensure no cast on such a previous loop iterator
+ * gets removed based on type information of the current loop iterator.
  */
 static __isl_give isl_ast_node *create_for(__isl_keep isl_ast_build *build,
 	int degenerate)
@@ -1332,6 +1727,9 @@ static __isl_give isl_ast_node *create_for(__isl_keep isl_ast_build *build,
 	node = isl_ast_node_alloc_for(id);
 	if (degenerate)
 		node = isl_ast_node_for_mark_degenerate(node);
+
+	if (isl_ast_build_pop_type_cast_cache(build) < 0)
+		return isl_ast_node_free(node);
 
 	return node;
 }
@@ -1391,6 +1789,10 @@ static __isl_give isl_set *extract_pending(__isl_keep isl_ast_build *build,
  *
  * Since we may be calling before_each_for and after_each_for
  * callbacks, we record the current inverse schedule in the build.
+ *
+ * The cache of identifier type casts is initialized
+ * to be able to remove casts of the current loop iterator
+ * after its type has been determined.
  *
  * We consider three builds,
  * "build" is the one in which the current level is created,
@@ -1472,6 +1874,7 @@ static __isl_give isl_ast_graft *create_node_scaled(
 	depth = isl_ast_build_get_depth(build);
 	if (depth < 0)
 		build = isl_ast_build_free(build);
+	build = isl_ast_build_init_type_cast_cache(build);
 	sub_build = isl_ast_build_copy(build);
 	bounds = isl_basic_set_remove_redundancies(bounds);
 	bounds = isl_ast_build_specialize_basic_set(sub_build, bounds);

@@ -18,6 +18,7 @@
 #include <isl_ast_build_expr.h>
 #include <isl_ast_private.h>
 #include <isl_ast_build_private.h>
+#include "isl_ast_type_cast_cache.h"
 #include <isl_sort.h>
 
 /* Compute the "opposite" of the (numerator of the) argument of a div
@@ -150,9 +151,94 @@ static __isl_give isl_aff *steal_from_cst(__isl_take isl_aff *aff,
 	return isl_aff_add_constant_val(aff, shift);
 }
 
+/* Is "expr" a call expression?
+ */
+static isl_bool is_call(__isl_keep isl_ast_expr *expr)
+{
+	enum isl_ast_expr_type type;
+	enum isl_ast_expr_op_type op;
+
+	type = isl_ast_expr_get_type(expr);
+	if (type < 0)
+		return isl_bool_error;
+	if (type != isl_ast_expr_op)
+		return isl_bool_false;
+	op = isl_ast_expr_get_op_type(expr);
+	if (op < 0)
+		return isl_bool_error;
+	return isl_bool_ok(op == isl_ast_expr_op_call);
+}
+
+static __isl_give isl_ast_expr *typed_ast_expr_from_aff(__isl_take isl_aff *aff,
+	__isl_keep isl_ast_build *build, int record_type);
+
+/* Mark expression "base_expr" as having type (at least) "type_expr" and
+ * return the result.
+ *
+ * The marking is performed internally by a call of the type.
+ * The markings need to be removed before returning an expression
+ * to the user.
+ */
+static __isl_give isl_ast_expr *mark_type_expr(
+	__isl_take isl_ast_expr *type_expr, __isl_take isl_ast_expr *base_expr)
+{
+	isl_ast_expr_list *args;
+
+	args = isl_ast_expr_to_list(base_expr);
+	return isl_ast_expr_call(type_expr, args);
+}
+
+/* Mark expression "base_expr" as having type (at least) "type_id" and
+ * return the result.
+ */
+static __isl_give isl_ast_expr *mark_type_expr_id(
+	__isl_take isl_id *type_id, __isl_take isl_ast_expr *base_expr)
+{
+	return mark_type_expr(isl_ast_expr_from_id(type_id), base_expr);
+}
+
+/* Is "expr" marked as having (at least) a certain type?
+ *
+ * "expr" is assumed to represent a quasi-affine expression,
+ * so if it has a call expression, then this must be a type marking.
+ */
+static isl_bool has_type_mark(__isl_keep isl_ast_expr *expr)
+{
+	return is_call(expr);
+}
+
+/* Create an expression representing the binary operation "type"
+ * applied to "expr1" and "expr2", where "expr1" may have a type mark.
+ * If so, the mark is moved to the result of the binary operation.
+ */
+static __isl_give isl_ast_expr *typed_binary(enum isl_ast_expr_op_type type,
+	__isl_take isl_ast_expr *expr1, __isl_take isl_ast_expr *expr2)
+{
+	isl_bool has_mark;
+	isl_ast_expr *type_expr, *base_expr;
+
+	has_mark = has_type_mark(expr1);
+	if (has_mark < 0)
+		expr1 = isl_ast_expr_free(expr1);
+	if (has_mark < 0 || !has_mark)
+		return isl_ast_expr_alloc_binary(type, expr1, expr2);
+
+	type_expr = isl_ast_expr_op_get_arg(expr1, 0);
+	base_expr = isl_ast_expr_op_get_arg(expr1, 1);
+	isl_ast_expr_free(expr1);
+	base_expr = isl_ast_expr_alloc_binary(type, base_expr, expr2);
+	return mark_type_expr(type_expr, base_expr);
+}
+
 /* Construct an expression representing the binary operation "type"
  * (some division or modulo) applied to the expressions
  * constructed from "aff" and "v".
+ * The resulting expression may have a type mark.
+ *
+ * Determine the type of the first argument, if possible, and
+ * keep track of this type in the argument.
+ * If the resulting expression has such a type mark, then it is lifted
+ * to the binary expression for easier access by cast_base.
  */
 static __isl_give isl_ast_expr *div_mod(enum isl_ast_expr_op_type type,
 	__isl_take isl_aff *aff, __isl_take isl_val *v,
@@ -160,14 +246,15 @@ static __isl_give isl_ast_expr *div_mod(enum isl_ast_expr_op_type type,
 {
 	isl_ast_expr *expr1, *expr2;
 
-	expr1 = isl_ast_expr_from_aff(aff, build);
+	expr1 = typed_ast_expr_from_aff(aff, build, 1);
 	expr2 = isl_ast_expr_from_val(v);
-	return isl_ast_expr_alloc_binary(type, expr1, expr2);
+	return typed_binary(type, expr1, expr2);
 }
 
 /* Create an isl_ast_expr evaluating the div at position "pos" in data->ls.
  * The result is simplified in terms of data->build->domain.
  * This function may change (the sign of) data->v.
+ * The resulting expression may have a type mark.
  *
  * data->ls is known to be non-NULL.
  *
@@ -243,6 +330,7 @@ static __isl_give isl_ast_expr *var_div(struct isl_ast_add_term_data *data,
 /* Create an isl_ast_expr evaluating the specified dimension of data->ls.
  * The result is simplified in terms of data->build->domain.
  * This function may change (the sign of) data->v.
+ * The resulting expression may have a type mark.
  *
  * The isl_ast_expr is constructed based on the type of the dimension.
  * - divs are constructed by var_div
@@ -369,6 +457,7 @@ error:
  *
  * v is assumed to be non-negative.
  * The result is simplified in terms of build->domain.
+ * The resulting expression may have a type mark.
  */
 static __isl_give isl_ast_expr *isl_ast_expr_mod(__isl_keep isl_val *v,
 	__isl_keep isl_aff *aff, __isl_keep isl_val *d,
@@ -434,6 +523,7 @@ error:
  * If the dimension is an integer division, then this function
  * may modify data->cst in order to make the numerator non-negative.
  * The result is simplified in terms of data->build->domain.
+ * The resulting expression may contain type marks.
  *
  * Let e be the expression for the specified dimension,
  * multiplied by the absolute value of "*v".
@@ -644,6 +734,7 @@ static isl_bool is_even_test(struct isl_extract_mod_data *data,
  * to data->neg or data->pos depending on the sign of -f.
  * This includes the "aff" fields of those structures,
  * if they have been initialized.
+ * The resulting expressions may contain type marks.
  *
  * In the special case that "arg mod d" is of the form "(lin - 1) mod 2",
  * with "lin" some linear expression, first replace
@@ -724,6 +815,7 @@ static isl_stat extract_term_and_mod(struct isl_extract_mod_data *data,
  *	abs(f) * (div mod d)
  *
  * to data->neg or data->pos depending on the sign of -f.
+ * The resulting expressions may contain type marks.
  */
 static isl_stat extract_mod(struct isl_extract_mod_data *data)
 {
@@ -748,6 +840,7 @@ static isl_stat extract_mod(struct isl_extract_mod_data *data)
  * and extract the corresponding modulo from data->aff.
  *
  * This function may modify data->div.
+ * The resulting expressions may contain type marks.
  */
 static isl_stat extract_nonneg_mod(struct isl_extract_mod_data *data)
 {
@@ -1243,6 +1336,7 @@ static isl_stat check_parallel_or_opposite_wrap(__isl_take isl_constraint *c,
  *
  *	f * d * floor(div/d) =	-f * d * floor((-div + d - 1)/d)
  *
+ * The resulting expressions may contain type marks.
  *
  * We first try to find an appropriate expression for div'
  * from the constraints of data->build->domain (which is therefore
@@ -1368,6 +1462,7 @@ error:
  * on div "data->i".
  * If so, remove them from aff and add expressions corresponding
  * to those modulo computations to data->pos and/or data->neg.
+ * The resulting expressions may contain type marks.
  *
  * "aff" is assumed to be an integer affine expression.
  *
@@ -1413,6 +1508,7 @@ static int extract_modulo(struct isl_extract_mod_data *data)
  * If so, remove them from aff and add expressions corresponding
  * to those modulo computations to the fields of "pos" and/or "neg".
  * We only do this if the option ast_build_prefer_pdiv is set.
+ * The resulting expressions may contain type marks.
  *
  * "aff" is assumed to be an integer affine expression.
  *
@@ -1555,6 +1651,7 @@ static isl_bool add_rational(enum isl_dim_type type, int pos,
  *
  * with both aff1 and aff2 having only integer coefficients.
  * Return aff1 and add (aff2 / d) to *expr.
+ * The resulting expression may contain type marks.
  */
 static __isl_give isl_aff *extract_rational(__isl_take isl_aff *aff,
 	__isl_keep isl_ast_expr **expr, __isl_keep isl_ast_build *build)
@@ -1635,6 +1732,7 @@ static isl_bool add_term(enum isl_dim_type type, int pos,
 
 /* Add terms to "expr" for each variable in "aff".
  * The result is simplified in terms of data->build->domain.
+ * The resulting expression may contain type marks.
  */
 static __isl_give isl_ast_expr *add_terms(__isl_take isl_ast_expr *expr,
 	__isl_keep isl_aff *aff, struct isl_ast_add_term_data *data)
@@ -1647,7 +1745,255 @@ static __isl_give isl_ast_expr *add_terms(__isl_take isl_ast_expr *expr,
 	return terms_data.expr;
 }
 
-/* Construct an isl_ast_expr that evaluates the affine expression "aff".
+/* Is "op" an operation that can appear in the evaluation
+ * of an affine expression?
+ */
+static isl_bool is_affine(enum isl_ast_expr_op_type op)
+{
+	switch (op) {
+	case isl_ast_expr_op_error:
+		return isl_bool_error;
+	case isl_ast_expr_op_minus:
+	case isl_ast_expr_op_add:
+	case isl_ast_expr_op_sub:
+	case isl_ast_expr_op_mul:
+		return isl_bool_true;
+	default:
+		return isl_bool_false;
+	}
+}
+
+/* Introduce a cast to "type" on the identifier expression "expr",
+ * but keep the cast in a cache so that it can potentially
+ * be removed again later.
+ *
+ * In particular, this is used to remove casts of loop iterators
+ * when the type of the loop iterator is determined at a later stage.
+ * If no type cast cache has been created, then "expr" cannot
+ * refer to a loop iterator and the cast is added directly instead.
+ */
+static __isl_give isl_ast_expr *cached_cast_id(__isl_take isl_ast_expr *expr,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	isl_bool has_cache;
+	isl_ast_type_cast_cache *cache;
+
+	has_cache = isl_ast_build_has_type_cast_cache(build);
+	if (has_cache < 0)
+		return isl_ast_expr_free(expr);
+	if (!has_cache)
+		return isl_ast_expr_cast(expr, isl_id_copy(type));
+
+	cache = isl_ast_build_peek_type_cast_cache(build);
+	return isl_ast_type_cast_cache_get(cache, isl_id_copy(type), expr);
+}
+
+/* Introduce a cast to "type" on the expression "expr", if needed
+ * given that "expr" itself is known to have type at least "expr_type".
+ */
+static __isl_give isl_ast_expr *cast_if_needed(__isl_take isl_ast_expr *expr,
+	__isl_take isl_id *expr_type,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	isl_bool needed;
+
+	needed = isl_ast_build_is_cast_needed(build, type, expr_type);
+	isl_id_free(expr_type);
+	if (needed < 0)
+		return isl_ast_expr_free(expr);
+	if (!needed)
+		return expr;
+	return isl_ast_expr_cast(expr, isl_id_copy(type));
+}
+
+/* Introduce a cast to "type" on the identifier expression "expr", if needed.
+ *
+ * If "type" represents the absence of type information,
+ * then no cast is needed.
+ *
+ * Otherwise, check if the identifier has a known type.
+ * If so, add a cast to "type" depending on whether
+ * it is needed based on the type of the identifier.
+ *
+ * Otherwise, a cast is introduced.
+ * However, since the identifier may be a loop iterator,
+ * of which the type will be determined later,
+ * keep the cast in a cache so that it can potentially
+ * be removed again later when the type of the loop iterator is known.
+ */
+static __isl_give isl_ast_expr *cast_id(__isl_take isl_ast_expr *expr,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	isl_id *id;
+	isl_id *id_type;
+
+	if (type == isl_ast_build_peek_no_type(build))
+		return expr;
+
+	id = isl_ast_expr_id_get_id(expr);
+	id_type = isl_ast_build_get_id_type(build, id);
+	isl_id_free(id);
+	if (!id_type)
+		return isl_ast_expr_free(expr);
+	if (id_type == isl_ast_build_peek_no_type(build)) {
+		isl_id_free(id_type);
+		return cached_cast_id(expr, type, build);
+	}
+	return cast_if_needed(expr, id_type, type, build);
+}
+
+/* Introduce a cast to "type" on the expression "expr", if needed
+ * given that it has been marked with some known type, and
+ * remove the type mark.
+ *
+ * If "type" represents the absence of type information,
+ * then no cast is needed and the type mark is simply removed.
+ * Otherwise, add a cast to "type" depending on whether
+ * it is needed based on the type of the expression.
+ */
+static __isl_give isl_ast_expr *cast_typed(__isl_take isl_ast_expr *expr,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	isl_ast_expr *type_expr, *base_expr;
+	isl_id *expr_type;
+
+	base_expr = isl_ast_expr_op_get_arg(expr, 1);
+
+	if (type == isl_ast_build_peek_no_type(build)) {
+		isl_ast_expr_free(expr);
+		return base_expr;
+	}
+
+	type_expr = isl_ast_expr_op_get_arg(expr, 0);
+	expr_type = isl_ast_expr_id_get_id(type_expr);
+	isl_ast_expr_free(type_expr);
+	isl_ast_expr_free(expr);
+	return cast_if_needed(base_expr, expr_type, type, build);
+}
+
+/* Introduce a cast to "type" on the division or modulo operation
+ * represented by expression "expr", if needed.
+ *
+ * If "type" represents the absence of type information,
+ * then no cast is needed.
+ */
+static __isl_give isl_ast_expr *cast_other(__isl_take isl_ast_expr *expr,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	if (type == isl_ast_build_peek_no_type(build))
+		return expr;
+	return isl_ast_expr_cast(expr, isl_id_copy(type));
+}
+
+/* Introduce casts to "type" in the base expressions of
+ * the affine expression "expr", if needed.
+ *
+ * No cast is introduced for an integer constant.
+ * A binary operation never involves two integer constants and
+ * the other argument is cast if needed.
+ * This ensures that the result of a binary operation involving
+ * a constant has the appropriate precision since the integer constant
+ * is assumed to be printed in the decimal base and therefore
+ * has a signed type.  This means the integer constant cannot
+ * cause the result of a binary operation to have an unsigned type
+ * when "type" is signed.
+ *
+ * Casting of an identifier is handled by cast_id.
+ *
+ * If "expr" is a call, then it has necessarily been introduced
+ * by mark_type_expr.  This is handled by cast_typed.
+ * If "expr" performs an operation that cannot appear
+ * in an affine expression, then it must be some division or
+ * modulo operation and a cast is introduced by cast_other.
+ * Otherwise, cast_base is called recursively on the arguments
+ * of the operation.
+ */
+static __isl_give isl_ast_expr *cast_base(__isl_take isl_ast_expr *expr,
+	__isl_keep isl_id *type, __isl_keep isl_ast_build *build)
+{
+	enum isl_ast_expr_op_type op;
+	isl_bool aff;
+	int i;
+	isl_size n;
+
+	switch (isl_ast_expr_get_type(expr)) {
+	case isl_ast_expr_int:
+		break;
+	case isl_ast_expr_id:
+		return cast_id(expr, type, build);
+	case isl_ast_expr_op:
+		op = isl_ast_expr_get_op_type(expr);
+		if (op == isl_ast_expr_op_call)
+			return cast_typed(expr, type, build);
+		aff = is_affine(op);
+		if (aff < 0)
+			return isl_ast_expr_free(expr);
+		if (!aff)
+			return cast_other(expr, type, build);
+
+		n = isl_ast_expr_op_get_n_arg(expr);
+		if (n < 0)
+			return isl_ast_expr_free(expr);
+		for (i = 0; i < n; ++i) {
+			isl_ast_expr *expr_i;
+
+			expr_i = isl_ast_expr_op_get_arg(expr, i);
+			expr_i = cast_base(expr_i, type, build);
+			expr = isl_ast_expr_set_op_arg(expr, i, expr_i);
+		}
+		return expr;
+	case isl_ast_expr_error:
+		return isl_ast_expr_free(expr);
+	}
+	return expr;
+}
+
+/* Given that "expr" evaluates an affine expression,
+ * introduce any casts that may be required to ensure
+ * that the expression is evaluated as (at least) "type" and
+ * remove any type marks that may be present in "expr".
+ * If "record_type" is set, then the final expression is marked
+ * as being of the given type, provided it is a valid type.
+ *
+ * If no type names have been specified, then "type" necessarily
+ * represents the absence of type information and
+ * no type marks can be present in "expr".
+ * Otherwise, the expression still needs to be scanned to remove
+ * any potential type marks.
+ *
+ * The casts, if needed, are introduced in the base expressions
+ * of the affine expression.
+ */
+static __isl_give isl_ast_expr *cast_affine(__isl_take isl_ast_expr *expr,
+	__isl_take isl_id *type, __isl_keep isl_ast_build *build,
+	int record_type)
+{
+	isl_bool has_names;
+
+	has_names = isl_ast_build_has_type_names(build);
+	if (has_names < 0)
+		expr = isl_ast_expr_free(expr);
+	if (!has_names) {
+		isl_id_free(type);
+		return expr;
+	}
+
+	if (type == isl_ast_build_peek_no_type(build))
+		record_type = 0;
+
+	expr = cast_base(expr, type, build);
+	if (record_type)
+		expr = mark_type_expr_id(type, expr);
+	else
+		isl_id_free(type);
+
+	return expr;
+}
+
+/* Construct an isl_ast_expr that evaluates the affine expression "aff",
+ * within (at least) "type".
+ * If "record_type" is set, then the final expression is marked
+ * as being of the given type, provided it is a valid type.
  * The result is simplified in terms of build->domain.
  *
  * We first extract hidden modulo computations from the affine expression
@@ -1655,16 +2001,17 @@ static __isl_give isl_ast_expr *add_terms(__isl_take isl_ast_expr *expr,
  * Finally, if the affine expression has a non-trivial denominator,
  * we divide the resulting isl_ast_expr by this denominator.
  */
-__isl_give isl_ast_expr *isl_ast_expr_from_aff(__isl_take isl_aff *aff,
-	__isl_keep isl_ast_build *build)
+static __isl_give isl_ast_expr *ast_expr_from_aff_typed(__isl_take isl_aff *aff,
+	__isl_take isl_id *type, __isl_keep isl_ast_build *build,
+	int record_type)
 {
 	isl_ctx *ctx = isl_aff_get_ctx(aff);
 	struct isl_aff_expr pos, neg;
 	isl_ast_expr *expr;
 	struct isl_ast_add_term_data term_data;
 
-	if (!aff)
-		return NULL;
+	if (!aff || !type)
+		goto error;
 
 	expr = isl_ast_expr_alloc_int_si(ctx, 0);
 
@@ -1683,10 +2030,49 @@ __isl_give isl_ast_expr *isl_ast_expr_from_aff(__isl_take isl_aff *aff,
 	expr = add_terms(expr, aff, &term_data);
 
 	expr = isl_ast_expr_add_int(expr, term_data.cst);
+	expr = cast_affine(expr, type, build, record_type);
 	isl_local_space_free(term_data.ls);
 
 	isl_aff_free(aff);
 	return expr;
+error:
+	isl_aff_free(aff);
+	isl_id_free(type);
+	return NULL;
+}
+
+/* Construct an isl_ast_expr that evaluates the affine expression "aff",
+ * introducing casts based on the required type, if it can be determined.
+ * If "record_type" is set, then this type is added as a mark
+ * on the resulting expression.
+ * The result is simplified in terms of build->domain.
+ */
+static __isl_give isl_ast_expr *typed_ast_expr_from_aff(__isl_take isl_aff *aff,
+	__isl_keep isl_ast_build *build, int record_type)
+{
+	isl_id *type;
+
+	type = isl_ast_build_get_aff_type(build, aff);
+	return ast_expr_from_aff_typed(aff, type, build, record_type);
+}
+
+/* Construct an isl_ast_expr that evaluates the affine expression "aff".
+ * The result is simplified in terms of build->domain.
+ */
+__isl_give isl_ast_expr *isl_ast_expr_from_aff(__isl_take isl_aff *aff,
+	__isl_keep isl_ast_build *build)
+{
+	return typed_ast_expr_from_aff(aff, build, 0);
+}
+
+/* Construct an isl_ast_expr that evaluates the affine expression "aff",
+ * within (at least) "type".
+ * The result is simplified in terms of build->domain.
+ */
+__isl_give isl_ast_expr *isl_ast_expr_from_aff_typed(__isl_take isl_aff *aff,
+	__isl_take isl_id *type, __isl_keep isl_ast_build *build)
+{
+	return ast_expr_from_aff_typed(aff, type, build, 0);
 }
 
 /* Internal data structure for coefficients_of_sign.
@@ -1928,6 +2314,33 @@ static void isl_aff_expr_add_cst(struct isl_aff_expr *aff_expr,
 	aff_expr->expr = isl_ast_expr_add_int(aff_expr->expr, cst);
 }
 
+/* Given two expressions ("expr" and "cst") that will be combined
+ * in a comparison operation,
+ * if "cst" represents a constant that is non-negative,
+ * then remove the outermost cast of "expr", if any, and
+ * return the result of the removal.
+ */
+static __isl_give isl_ast_expr *ast_expr_drop_outer_cast_if_nonneg_cst(
+	__isl_take isl_ast_expr *expr, __isl_keep isl_ast_expr *cst)
+{
+	enum isl_ast_expr_type type;
+	isl_val *v;
+	isl_bool nonneg;
+
+	type = isl_ast_expr_get_type(cst);
+	if (type < 0)
+		return isl_ast_expr_free(expr);
+	if (type != isl_ast_expr_int)
+		return expr;
+	v = isl_ast_expr_int_peek_val(cst);
+	nonneg = isl_val_is_nonneg(v);
+	if (nonneg < 0)
+		return isl_ast_expr_free(expr);
+	if (!nonneg)
+		return expr;
+	return isl_ast_expr_drop_outer_cast(expr);
+}
+
 /* Construct an isl_ast_expr evaluating
  *
  *	"expr_pos" == "expr_neg", if "eq" is set, or
@@ -1936,6 +2349,16 @@ static void isl_aff_expr_add_cst(struct isl_aff_expr *aff_expr,
  * However, if "expr_pos" is an integer constant (and "expr_neg" is not),
  * then the two expressions are interchanged.  This ensures that,
  * e.g., "i <= 5" is constructed rather than "5 >= i".
+ *
+ * Furthermore, if one of the expressions is a non-negative constant and
+ * the other expression has an outermost cast, then this cast is removed.
+ * The only case where the comparison could potentially
+ * be performed in a type that does not cover the types
+ * of the two arguments is where the evaluation type is the unsigned variant
+ * of the type of one of the arguments.
+ * If an expression is compared to a non-negative constant,
+ * then there is no harm in potentially implicitly converting
+ * the constant to an unsigned type.
  */
 static __isl_give isl_ast_expr *construct_constraint_expr(int eq,
 	__isl_take isl_ast_expr *expr_pos, __isl_take isl_ast_expr *expr_neg)
@@ -1944,6 +2367,8 @@ static __isl_give isl_ast_expr *construct_constraint_expr(int eq,
 	enum isl_ast_expr_op_type type;
 	int pos_is_cst, neg_is_cst;
 
+	expr_neg = ast_expr_drop_outer_cast_if_nonneg_cst(expr_neg, expr_pos);
+	expr_pos = ast_expr_drop_outer_cast_if_nonneg_cst(expr_pos, expr_neg);
 	pos_is_cst = isl_ast_expr_get_type(expr_pos) == isl_ast_expr_int;
 	neg_is_cst = isl_ast_expr_get_type(expr_neg) == isl_ast_expr_int;
 	if (pos_is_cst && !neg_is_cst) {
@@ -1958,7 +2383,8 @@ static __isl_give isl_ast_expr *construct_constraint_expr(int eq,
 }
 
 /* Construct an isl_ast_expr that evaluates the condition "aff" == 0
- * (if "eq" is set) or "aff" >= 0 (otherwise).
+ * (if "eq" is set) or "aff" >= 0 (otherwise),
+ * introducing casts based on the required type, if it can be determined.
  * The result is simplified in terms of build->domain.
  *
  * We first extract hidden modulo computations from "aff"
@@ -1976,17 +2402,27 @@ static __isl_give isl_ast_expr *construct_constraint_expr(int eq,
  * However, if there are no terms with positive coefficients (or no terms
  * with negative coefficients), then the constant term is added to "pos"
  * (or "neg"), ignoring the sign of the constant term.
+ *
+ * If type names are available, then keep track of the affine expressions
+ * corresponding to pos and -neg so that the required type
+ * can be determined.
  */
 static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 	int eq, __isl_take isl_aff *aff, __isl_keep isl_ast_build *build)
 {
+	isl_bool has_names;
 	isl_bool cst_is_pos;
 	struct isl_aff_expr pos, neg;
+	isl_id *type_id;
 	isl_aff *aff_pos, *aff_neg;
 	struct isl_ast_add_term_data data;
 
-	isl_aff_expr_init(&pos, aff, 0);
-	isl_aff_expr_init(&neg, aff, 0);
+	has_names = isl_ast_build_has_type_names(build);
+	if (has_names < 0)
+		goto error;
+
+	isl_aff_expr_init(&pos, aff, has_names);
+	isl_aff_expr_init(&neg, aff, has_names);
 
 	aff = extract_modulos(aff, &pos, &neg, build);
 
@@ -2014,9 +2450,16 @@ static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 		isl_aff_expr_add_cst(&neg, isl_val_neg(data.cst));
 	}
 
+	type_id = isl_ast_build_get_aff_pair_type(build, pos.aff, neg.aff);
+	pos.expr = cast_affine(pos.expr, isl_id_copy(type_id), build, 0);
+	neg.expr = cast_affine(neg.expr, type_id, build, 0);
+
 	isl_aff_free(pos.aff);
 	isl_aff_free(neg.aff);
 	return construct_constraint_expr(eq, pos.expr, neg.expr);
+error:
+	isl_aff_free(aff);
+	return NULL;
 }
 
 /* Construct an isl_ast_expr that evaluates the condition "constraint".
@@ -2324,6 +2767,7 @@ struct isl_from_pw_aff_piece {
  *
  * "build" specifies the domain against which the result is simplified.
  * "dom" is the domain of the entire isl_pw_aff.
+ * "type" is the type in which the expression should be evaluated, if known.
  *
  * "n" is the number of pieces constructed already.
  * In particular, during the construction of the pieces, "n" points to
@@ -2335,16 +2779,18 @@ struct isl_from_pw_aff_piece {
 struct isl_from_pw_aff_data {
 	isl_ast_build *build;
 	isl_set *dom;
+	isl_id *type;
 
 	int n;
 	int max;
 	struct isl_from_pw_aff_piece *p;
 };
 
-/* Initialize "data" based on "build" and "pa".
+/* Initialize "data" based on "build", "pa" and "type".
  */
 static isl_stat isl_from_pw_aff_data_init(struct isl_from_pw_aff_data *data,
-	__isl_keep isl_ast_build *build, __isl_keep isl_pw_aff *pa)
+	__isl_keep isl_ast_build *build, __isl_keep isl_pw_aff *pa,
+	__isl_keep isl_id *type)
 {
 	isl_size n;
 	isl_ctx *ctx;
@@ -2362,6 +2808,7 @@ static isl_stat isl_from_pw_aff_data_init(struct isl_from_pw_aff_data *data,
 		return isl_stat_error;
 	data->build = build;
 	data->dom = isl_pw_aff_domain(isl_pw_aff_copy(pa));
+	data->type = type;
 	data->n = 0;
 
 	return isl_stat_ok;
@@ -2463,14 +2910,16 @@ static isl_stat extend_domain(struct isl_from_pw_aff_data *data,
 	return isl_stat_ok;
 }
 
-/* Construct an isl_ast_expr from "list" within "build".
+/* Construct an isl_ast_expr from "list" within "build"
+ * that evaluates within (at least) "type".
  * If "state" is isl_state_single, then "list" contains a single entry and
  * an isl_ast_expr is constructed for that entry.
  * Otherwise a min or max expression is constructed from "list"
  * depending on "state".
  */
 static __isl_give isl_ast_expr *ast_expr_from_aff_list(
-	__isl_take isl_aff_list *list, enum isl_from_pw_aff_state state,
+	__isl_take isl_aff_list *list, __isl_keep isl_id *type,
+	enum isl_from_pw_aff_state state,
 	__isl_keep isl_ast_build *build)
 {
 	int i;
@@ -2482,7 +2931,8 @@ static __isl_give isl_ast_expr *ast_expr_from_aff_list(
 	if (state == isl_state_single) {
 		aff = isl_aff_list_get_aff(list, 0);
 		isl_aff_list_free(list);
-		return isl_ast_expr_from_aff(aff, build);
+		return isl_ast_expr_from_aff_typed(aff, isl_id_copy(type),
+									build);
 	}
 	n = isl_aff_list_n_aff(list);
 	if (n < 0)
@@ -2495,7 +2945,8 @@ static __isl_give isl_ast_expr *ast_expr_from_aff_list(
 		isl_ast_expr *expr_i;
 
 		aff = isl_aff_list_get_aff(list, i);
-		expr_i = isl_ast_expr_from_aff(aff, build);
+		expr_i = isl_ast_expr_from_aff_typed(aff, isl_id_copy(type),
+									build);
 		expr = isl_ast_expr_op_add_arg(expr, expr_i);
 	}
 
@@ -2538,7 +2989,7 @@ static isl_ast_expr_list **add_intermediate_piece(
 	ternary = isl_ast_expr_op_add_arg(ternary, arg);
 	build = isl_ast_build_copy(data->build);
 	build = isl_ast_build_restrict_generated(build, set);
-	arg = ast_expr_from_aff_list(data->p[pos].aff_list,
+	arg = ast_expr_from_aff_list(data->p[pos].aff_list, data->type,
 					data->p[pos].state, build);
 	data->p[pos].aff_list = NULL;
 	isl_ast_build_free(build);
@@ -2574,7 +3025,7 @@ static isl_stat add_last_piece(struct isl_from_pw_aff_data *data,
 	build = isl_ast_build_copy(data->build);
 	build = isl_ast_build_restrict_generated(build, data->p[pos].set);
 	data->p[pos].set = NULL;
-	last = ast_expr_from_aff_list(data->p[pos].aff_list,
+	last = ast_expr_from_aff_list(data->p[pos].aff_list, data->type,
 						data->p[pos].state, build);
 	*next = isl_ast_expr_list_add(*next, last);
 	data->p[pos].aff_list = NULL;
@@ -2894,7 +3345,44 @@ error:
 	return isl_stat_error;
 }
 
-/* Construct an isl_ast_expr that evaluates "pa".
+/* Construct an isl_ast_expr that evaluates "pa"
+ * within (at least) "type".
+ * The result is simplified in terms of build->domain.
+ *
+ * The domain of "pa" lives in the internal schedule space.
+ */
+__isl_give isl_ast_expr *isl_ast_build_expr_from_pw_aff_internal_typed(
+	__isl_keep isl_ast_build *build, __isl_take isl_pw_aff *pa,
+	__isl_take isl_id *type)
+{
+	struct isl_from_pw_aff_data data = { NULL };
+	isl_ast_expr *res = NULL;
+
+	pa = isl_ast_build_compute_gist_pw_aff(build, pa);
+	pa = isl_pw_aff_coalesce(pa);
+	if (!pa || !type)
+		goto error;
+
+	if (isl_from_pw_aff_data_init(&data, build, pa, type) < 0)
+		goto error;
+	set_none(&data);
+
+	if (isl_pw_aff_foreach_piece(pa, &ast_expr_from_pw_aff, &data) >= 0)
+		res = build_pieces(&data);
+
+	isl_id_free(type);
+	isl_pw_aff_free(pa);
+	isl_from_pw_aff_data_clear(&data);
+	return res;
+error:
+	isl_id_free(type);
+	isl_pw_aff_free(pa);
+	isl_from_pw_aff_data_clear(&data);
+	return NULL;
+}
+
+/* Construct an isl_ast_expr that evaluates "pa",
+ * introducing casts based on the required type, if it can be determined.
  * The result is simplified in terms of build->domain.
  *
  * The domain of "pa" lives in the internal schedule space.
@@ -2902,28 +3390,10 @@ error:
 __isl_give isl_ast_expr *isl_ast_build_expr_from_pw_aff_internal(
 	__isl_keep isl_ast_build *build, __isl_take isl_pw_aff *pa)
 {
-	struct isl_from_pw_aff_data data = { NULL };
-	isl_ast_expr *res = NULL;
+	isl_id *type;
 
-	pa = isl_ast_build_compute_gist_pw_aff(build, pa);
-	pa = isl_pw_aff_coalesce(pa);
-	if (!pa)
-		return NULL;
-
-	if (isl_from_pw_aff_data_init(&data, build, pa) < 0)
-		goto error;
-	set_none(&data);
-
-	if (isl_pw_aff_foreach_piece(pa, &ast_expr_from_pw_aff, &data) >= 0)
-		res = build_pieces(&data);
-
-	isl_pw_aff_free(pa);
-	isl_from_pw_aff_data_clear(&data);
-	return res;
-error:
-	isl_pw_aff_free(pa);
-	isl_from_pw_aff_data_clear(&data);
-	return NULL;
+	type = isl_ast_build_get_pw_aff_type(build, pa);
+	return isl_ast_build_expr_from_pw_aff_internal_typed(build, pa, type);
 }
 
 /* Construct an isl_ast_expr that evaluates "pa".
@@ -2977,6 +3447,9 @@ static __isl_give isl_multi_pw_aff *set_iterator_names(
  * the remaining arguments derived from "mpa".
  * That is, construct a call or access expression that calls/accesses "arg0"
  * with arguments/indices specified by "mpa".
+ *
+ * Any outermost cast on any of the arguments is removed since
+ * there is no risk of the argument getting promoted to the wrong type.
  */
 static __isl_give isl_ast_expr *isl_ast_build_with_arguments(
 	__isl_keep isl_ast_build *build, enum isl_ast_expr_op_type type,
@@ -2998,6 +3471,7 @@ static __isl_give isl_ast_expr *isl_ast_build_with_arguments(
 
 		pa = isl_multi_pw_aff_get_pw_aff(mpa, i);
 		arg = isl_ast_build_expr_from_pw_aff_internal(build, pa);
+		arg = isl_ast_expr_drop_outer_cast(arg);
 		expr = isl_ast_expr_op_add_arg(expr, arg);
 	}
 

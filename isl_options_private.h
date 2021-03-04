@@ -67,6 +67,7 @@ struct isl_options {
 	int			ast_build_scale_strides;
 	int			ast_build_allow_else;
 	int			ast_build_allow_or;
+	int			ast_build_omit_narrowing_casts;
 
 	int			print_stats;
 	unsigned long		max_operations;

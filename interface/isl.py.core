@@ -5679,6 +5679,48 @@ class ast_build(object):
         return obj
     def get_schedule(arg0):
         return arg0.schedule()
+    def set_type_names(arg0, arg1):
+        try:
+            if not arg0.__class__ is ast_build:
+                arg0 = ast_build(arg0)
+        except:
+            raise
+        try:
+            if not arg1.__class__ is pw_multi_aff_list:
+                arg1 = pw_multi_aff_list(arg1)
+        except:
+            raise
+        ctx = arg0.ctx
+        res = isl.isl_ast_build_set_type_names(isl.isl_ast_build_copy(arg0.ptr), isl.isl_pw_multi_aff_list_copy(arg1.ptr))
+        if hasattr(arg0, 'at_each_domain') and arg0.at_each_domain['exc_info'] != None:
+            exc_info = arg0.at_each_domain['exc_info'][0]
+            arg0.at_each_domain['exc_info'][0] = None
+            if exc_info is not None:
+                raise exc_info
+        obj = ast_build(ctx=ctx, ptr=res)
+        obj.copy_callbacks(arg0)
+        return obj
+    def set_types(arg0, arg1):
+        try:
+            if not arg0.__class__ is ast_build:
+                arg0 = ast_build(arg0)
+        except:
+            raise
+        try:
+            if not arg1.__class__ is id_to_id:
+                arg1 = id_to_id(arg1)
+        except:
+            raise
+        ctx = arg0.ctx
+        res = isl.isl_ast_build_set_types(isl.isl_ast_build_copy(arg0.ptr), isl.isl_id_to_id_copy(arg1.ptr))
+        if hasattr(arg0, 'at_each_domain') and arg0.at_each_domain['exc_info'] != None:
+            exc_info = arg0.at_each_domain['exc_info'][0]
+            arg0.at_each_domain['exc_info'][0] = None
+            if exc_info is not None:
+                raise exc_info
+        obj = ast_build(ctx=ctx, ptr=res)
+        obj.copy_callbacks(arg0)
+        return obj
 
 isl.isl_ast_build_alloc.restype = c_void_p
 isl.isl_ast_build_alloc.argtypes = [Context]
@@ -5704,6 +5746,10 @@ isl.isl_ast_build_node_from_schedule_map.restype = c_void_p
 isl.isl_ast_build_node_from_schedule_map.argtypes = [c_void_p, c_void_p]
 isl.isl_ast_build_get_schedule.restype = c_void_p
 isl.isl_ast_build_get_schedule.argtypes = [c_void_p]
+isl.isl_ast_build_set_type_names.restype = c_void_p
+isl.isl_ast_build_set_type_names.argtypes = [c_void_p, c_void_p]
+isl.isl_ast_build_set_types.restype = c_void_p
+isl.isl_ast_build_set_types.argtypes = [c_void_p, c_void_p]
 isl.isl_ast_build_copy.restype = c_void_p
 isl.isl_ast_build_copy.argtypes = [c_void_p]
 isl.isl_ast_build_free.restype = c_void_p

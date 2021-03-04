@@ -4,9 +4,13 @@
 #include <isl/aff.h>
 #include <isl/ast.h>
 #include <isl/ast_build.h>
+#include <isl/id.h>
+#include <isl/id_to_id.h>
 #include <isl/set.h>
 #include <isl/list.h>
 #include <isl/schedule_node.h>
+#include <isl_ast_type_names.h>
+#include "isl_ast_type_cast_cache.h"
 
 /* An isl_ast_build represents the context in which AST is being
  * generated.  That is, it (mostly) contains information about outer
@@ -58,11 +62,30 @@
  *
  * with a an integer.  For non-strided loops, the offset is zero.
  *
+ * "no_type" is an identifier indicating the absence of type information
+ * that is specific to a group of isl_ast_build objects
+ * that originate from the same isl_ast_build.
+ *
  * "iterators" contains the loop iterators of both generated and
  * to be generated loops.  The number of elements is at least as
  * large as the dimension of the internal schedule domain.  The
  * number may be larger, in which case the additional ids can be
  * used in a nested AST generation should the schedule be non-injective.
+ *
+ * "type_names" contains a description of the available types.
+ * It may be NULL if no types have been specified.
+ *
+ * "types" contains the known types of parameters.
+ * It may be NULL if no such types have been specified yet.
+ *
+ * "type_cast_cache" is shared by multiple related builds
+ * (with a shared ancestor, the one where the cache is created) and
+ * contains the casts of identifiers created in these builds.
+ * However, any cast of a loop iterator that corresponds
+ * to a descendant build has already been removed.
+ * "type_cast_cache" may be NULL if it has not been created yet.
+ * It will remain NULL if no type names are available,
+ * i.e., if "type_names" is NULL.
  *
  * "values" lives in the space
  *
@@ -141,7 +164,12 @@ struct isl_ast_build {
 	int outer_pos;
 	int depth;
 
+	isl_id *no_type;
+
 	isl_id_list *iterators;
+	isl_ast_type_names *type_names;
+	isl_id_to_id *types;
+	isl_ast_type_cast_cache *type_cast_cache;
 
 	isl_set *domain;
 	isl_set *generated;
@@ -199,6 +227,33 @@ isl_size isl_ast_build_get_depth(__isl_keep isl_ast_build *build);
 __isl_give isl_aff *isl_ast_build_get_iterator(__isl_keep isl_ast_build *build);
 isl_size isl_ast_build_dim(__isl_keep isl_ast_build *build,
 	enum isl_dim_type type);
+isl_bool isl_ast_build_has_type_names(__isl_keep isl_ast_build *build);
+__isl_keep isl_ast_type_names *isl_ast_build_peek_type_names(
+	__isl_keep isl_ast_build *build);
+__isl_keep isl_id *isl_ast_build_peek_no_type(
+	__isl_keep isl_ast_build *build);
+__isl_give isl_id *isl_ast_build_get_no_type(
+	__isl_keep isl_ast_build *build);
+__isl_give isl_id *isl_ast_build_get_id_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *name);
+__isl_give isl_id *isl_ast_build_get_aff_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_aff *aff);
+__isl_give isl_id *isl_ast_build_get_aff_pair_type(
+	__isl_keep isl_ast_build *build, __isl_keep isl_aff *aff1,
+	__isl_keep isl_aff *aff2);
+__isl_give isl_id *isl_ast_build_get_pw_aff_type(
+	__isl_keep isl_ast_build *build,
+	__isl_keep isl_pw_aff *pa);
+__isl_give isl_ast_build *isl_ast_build_init_type_cast_cache(
+	__isl_take isl_ast_build *build);
+isl_stat isl_ast_build_pop_type_cast_cache(__isl_keep isl_ast_build *build);
+isl_stat isl_ast_build_exploit_iterator_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *type);
+isl_bool isl_ast_build_has_type_cast_cache(__isl_keep isl_ast_build *build);
+__isl_keep isl_ast_type_cast_cache *isl_ast_build_peek_type_cast_cache(
+	__isl_keep isl_ast_build *build);
+isl_bool isl_ast_build_is_cast_needed(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *dst_type, __isl_keep isl_id *src_type);
 __isl_give isl_space *isl_ast_build_get_space(
 	__isl_keep isl_ast_build *build, int internal);
 __isl_give isl_ast_build *isl_ast_build_align_params(

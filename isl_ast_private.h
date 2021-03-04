@@ -45,6 +45,8 @@ __isl_give isl_ast_expr *isl_ast_expr_alloc_binary(
 	__isl_take isl_ast_expr *expr1, __isl_take isl_ast_expr *expr2);
 __isl_give isl_ast_expr *isl_ast_expr_cast(__isl_take isl_ast_expr *expr,
 	__isl_take isl_id *type);
+__isl_give isl_ast_expr *isl_ast_expr_drop_cast_inplace(
+	__isl_take isl_ast_expr *expr);
 __isl_give isl_ast_expr *isl_ast_expr_drop_outer_cast(
 	__isl_take isl_ast_expr *expr);
 

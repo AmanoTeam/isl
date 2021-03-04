@@ -3,7 +3,9 @@
 
 #include <isl/ctx.h>
 #include <isl/set.h>
+#include <isl/aff.h>
 #include <isl/ast.h>
+#include <isl/id_to_id.h>
 #include <isl/schedule.h>
 
 #if defined(__cplusplus)
@@ -43,6 +45,9 @@ int isl_options_get_ast_build_allow_else(isl_ctx *ctx);
 isl_stat isl_options_set_ast_build_allow_or(isl_ctx *ctx, int val);
 int isl_options_get_ast_build_allow_or(isl_ctx *ctx);
 
+isl_stat isl_options_set_ast_build_omit_narrowing_casts(isl_ctx *ctx, int val);
+int isl_options_get_ast_build_omit_narrowing_casts(isl_ctx *ctx);
+
 isl_ctx *isl_ast_build_get_ctx(__isl_keep isl_ast_build *build);
 
 __isl_constructor
@@ -70,6 +75,13 @@ __isl_give isl_ast_build *isl_ast_build_set_options(
 __isl_give isl_ast_build *isl_ast_build_set_iterators(
 	__isl_take isl_ast_build *build,
 	__isl_take isl_id_list *iterators);
+__isl_export
+__isl_give isl_ast_build *isl_ast_build_set_type_names(
+	__isl_take isl_ast_build *build,
+	__isl_take isl_pw_multi_aff_list *type_names);
+__isl_export
+__isl_give isl_ast_build *isl_ast_build_set_types(
+	__isl_take isl_ast_build *build, __isl_take isl_id_to_id *types);
 __isl_export
 __isl_give isl_ast_build *isl_ast_build_set_at_each_domain(
 	__isl_take isl_ast_build *build,

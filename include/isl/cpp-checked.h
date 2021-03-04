@@ -596,6 +596,8 @@ class ast_build {
   inline isl::checked::ast_node node_from_schedule_map(isl::checked::union_map schedule) const;
   inline isl::checked::union_map schedule() const;
   inline isl::checked::union_map get_schedule() const;
+  inline isl::checked::ast_build set_type_names(isl::checked::pw_multi_aff_list type_names) const;
+  inline isl::checked::ast_build set_types(isl::checked::id_to_id types) const;
 };
 
 // declarations for isl::ast_expr
@@ -5868,6 +5870,18 @@ isl::checked::union_map ast_build::schedule() const
 isl::checked::union_map ast_build::get_schedule() const
 {
   return schedule();
+}
+
+isl::checked::ast_build ast_build::set_type_names(isl::checked::pw_multi_aff_list type_names) const
+{
+  auto res = isl_ast_build_set_type_names(copy(), type_names.release());
+  return manage(res).copy_callbacks(*this);
+}
+
+isl::checked::ast_build ast_build::set_types(isl::checked::id_to_id types) const
+{
+  auto res = isl_ast_build_set_types(copy(), types.release());
+  return manage(res).copy_callbacks(*this);
 }
 
 // implementations for isl::ast_expr

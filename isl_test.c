@@ -9706,6 +9706,84 @@ static int test_ast_gen5(isl_ctx *ctx)
 	return 0;
 }
 
+/* Check the effect of the ast_build_omit_narrowing_casts option.
+ *
+ * In particular, for a given schedule tree, check that a cast operation
+ * is generated in the condition of the inner loop when the option
+ * is not set and that it is not generated when the option is set.
+ */
+static isl_stat test_ast_gen6(isl_ctx *ctx)
+{
+	const char *str, *expected[2];
+	isl_union_set *domain;
+	isl_schedule *schedule;
+	isl_set *context;
+	isl_ast_build *build;
+	isl_pw_multi_aff_list *type_names;
+	int omit, orig_omit;
+	isl_stat res = isl_stat_ok;
+
+	expected[0] = "{ op: le, args: [ { id: c1 }, { op: add, args: [ "
+		"{ op: cast, args: [ { id: uint32_t }, "
+		"{ op: pdiv_r, args: [ { id: c0 }, { val: 8 } ] } ] }, "
+		"{ val: 10 } ] } ] }";
+	expected[1] = "{ op: le, args: [ { id: c1 }, { op: add, args: [ "
+		"{ op: pdiv_r, args: [ { id: c0 }, { val: 8 } ] }, "
+		"{ val: 10 } ] } ] }";
+
+	orig_omit = isl_options_get_ast_build_omit_narrowing_casts(ctx);
+
+	str = "{ S[a,b] : 0 <= a < 2^40 and 0 <= b <= 10 + (a mod 8) }";
+	domain = isl_union_set_read_from_str(ctx, str);
+	schedule = isl_schedule_from_domain(domain);
+
+	str = "({ unsigned[32] -> uint32_t[]}, { unsigned[64] -> uint64_t[]})";
+	type_names = isl_pw_multi_aff_list_read_from_str(ctx, str);
+
+	context = isl_set_universe(isl_space_unit(ctx));
+	build = isl_ast_build_from_context(context);
+	build = isl_ast_build_set_type_names(build, type_names);
+
+	for (omit = 0; omit <= 1; ++omit) {
+		isl_ast_node *tree, *body;
+		isl_ast_expr *cond, *cond2;
+		isl_bool equal;
+
+		isl_options_set_ast_build_omit_narrowing_casts(ctx, omit);
+		tree = isl_ast_build_node_from_schedule(build,
+					isl_schedule_copy(schedule));
+		isl_options_set_ast_build_omit_narrowing_casts(ctx, orig_omit);
+
+		body = isl_ast_node_for_get_body(tree);
+		cond = isl_ast_node_for_get_cond(body);
+
+		cond2 = isl_ast_expr_read_from_str(ctx, expected[omit]);
+
+		equal = isl_ast_expr_is_equal(cond, cond2);
+		if (equal < 0) {
+			res = isl_stat_error;
+		} else if (!equal) {
+			isl_die(ctx, isl_error_unknown,
+				"unexpected loop condition",
+				res = isl_stat_error);
+		}
+
+		isl_ast_expr_free(cond);
+		isl_ast_expr_free(cond2);
+
+		isl_ast_node_free(body);
+		isl_ast_node_free(tree);
+
+		if (res < 0)
+			break;
+	}
+	isl_schedule_free(schedule);
+
+	isl_ast_build_free(build);
+
+	return res;
+}
+
 /* Check that the expression
  *
  *	[n] -> { [n/2] : n <= 0 and n % 2 = 0; [0] : n > 0 }
@@ -9760,6 +9838,8 @@ static int test_ast_gen(isl_ctx *ctx)
 	if (test_ast_gen4(ctx) < 0)
 		return -1;
 	if (test_ast_gen5(ctx) < 0)
+		return -1;
+	if (test_ast_gen6(ctx) < 0)
 		return -1;
 	if (test_ast_expr(ctx) < 0)
 		return -1;

@@ -11867,6 +11867,10 @@ Each type of node has its own additional properties.
 	isl_bool isl_ast_node_for_is_degenerate(
 		__isl_keep isl_ast_node *node);
 
+An C<isl_ast_node_for> only has an iterator type if type names
+have been specified using C<isl_ast_build_set_type_names>
+described in L</"Fine-grained Control over AST Generation"> and
+if a suitable type could be determined.
 An C<isl_ast_for> is considered degenerate if it is known to execute
 exactly once.
 
@@ -12531,6 +12535,10 @@ then it is only printed if the following option is set.
 	isl_stat isl_options_set_ast_build_allow_or(isl_ctx *ctx,
 		int val);
 	int isl_options_get_ast_build_allow_or(isl_ctx *ctx);
+	isl_stat isl_options_set_ast_build_omit_narrowing_casts(
+		isl_ctx *ctx, int val);
+	int isl_options_get_ast_build_omit_narrowing_casts(
+		isl_ctx *ctx);
 
 =over
 
@@ -12639,6 +12647,16 @@ to construct if statements with else branches.
 
 This option specifies whether the AST generator is allowed
 to construct if conditions with disjunctions.
+
+=item * ast_build_omit_narrowing_casts
+
+This option only has an effect when type names have been specified
+(using C<isl_ast_build_set_type_names>).
+In particular, if this option is set, then casts to a suitable
+evaluation type are omitted if they only result
+in the narrowing of the type.
+Note that it could potentially be more efficient to cast
+an expression to a smaller type.
 
 =back
 
@@ -13051,6 +13069,53 @@ the most prominent way of control is through ``options'',
 as explained above.
 
 Additional control is available through the following functions.
+
+	#include <isl/ast_build.h>
+	__isl_give isl_ast_build *isl_ast_build_set_type_names(
+		__isl_take isl_ast_build *build,
+		__isl_take isl_pw_multi_aff_list *type_names);
+
+The function C<isl_ast_build_set_type_names> allows the user
+to specify a list of type names.
+These type names are used as potential loop iterator and expression types
+in the generated AST.
+In particular, if any type names have been specified
+then the AST generator will try and determine suitable types
+for the loop iterators, which can be retrieved
+using C<isl_ast_node_for_get_iterator_type>.
+Similarly, the AST generator will try and determine a suitable type
+for the evaluation of each AST expression and will introduce casts
+in the expression to ensure the evaluation is performed in this type or
+at least this type, depending on the C<ast_build_omit_narrowing_casts> option.
+Note that this procedure currently only considers the final outcome
+of an affine expression, ignoring any overflow that may occur in partial sums
+on signed integers.
+The procedure relies on the information set by
+C<isl_ast_build_set_types> below to determine whether a parameter needs
+to be cast.
+Each element in the C<type_names> list describes a single type and
+the order of the elements in the list specifies the order
+in which the types should be considered.
+The range of each element should be zero-dimensional with
+a tuple identifier specifying the name of the type.
+The domain describes the range of values covered by the type and
+should contain a single element in one of the spaces
+C<signed[bits]>, C<unsigned[bits]> or C<any[]>,
+where C<signed[bits]> describes the range of a signed integer of C<bits> bits,
+C<unsigned[bits]> the range of an unsigned integer of C<bits> bits and
+C<any[]> any integer value.
+
+	#include <isl/ast_build.h>
+	__isl_give isl_ast_build *isl_ast_build_set_types(
+		__isl_take isl_ast_build *build,
+		__isl_take isl_id_to_id *types);
+
+The function C<isl_ast_build_set_types> allows the user
+to specify the types of parameters.  The keys of the C<types>
+associative array are the identifiers of the parameters.
+The values are the same as those used as tuple identifiers
+in the zero-dimensional spaces in the range of the C<type_names>
+parameter of C<isl_ast_build_set_type_names>.
 
 	#include <isl/ast_build.h>
 	__isl_give isl_ast_build *

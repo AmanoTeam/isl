@@ -662,6 +662,8 @@ class ast_build {
   inline isl::ast_node node_from_schedule_map(isl::union_map schedule) const;
   inline isl::union_map schedule() const;
   inline isl::union_map get_schedule() const;
+  inline isl::ast_build set_type_names(isl::pw_multi_aff_list type_names) const;
+  inline isl::ast_build set_types(isl::id_to_id types) const;
 };
 
 // declarations for isl::ast_expr
@@ -6670,6 +6672,40 @@ isl::union_map ast_build::schedule() const
 isl::union_map ast_build::get_schedule() const
 {
   return schedule();
+}
+
+isl::ast_build ast_build::set_type_names(isl::pw_multi_aff_list type_names) const
+{
+  if (!ptr || type_names.is_null())
+    exception::throw_invalid("NULL input", __FILE__, __LINE__);
+  auto saved_ctx = ctx();
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_ast_build_set_type_names(copy(), type_names.release());
+  if (at_each_domain_data && at_each_domain_data->eptr) {
+    std::exception_ptr eptr = at_each_domain_data->eptr;
+    at_each_domain_data->eptr = nullptr;
+    std::rethrow_exception(eptr);
+  }
+  if (!res)
+    exception::throw_last_error(saved_ctx);
+  return manage(res).copy_callbacks(*this);
+}
+
+isl::ast_build ast_build::set_types(isl::id_to_id types) const
+{
+  if (!ptr || types.is_null())
+    exception::throw_invalid("NULL input", __FILE__, __LINE__);
+  auto saved_ctx = ctx();
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_ast_build_set_types(copy(), types.release());
+  if (at_each_domain_data && at_each_domain_data->eptr) {
+    std::exception_ptr eptr = at_each_domain_data->eptr;
+    at_each_domain_data->eptr = nullptr;
+    std::rethrow_exception(eptr);
+  }
+  if (!res)
+    exception::throw_last_error(saved_ctx);
+  return manage(res).copy_callbacks(*this);
 }
 
 // implementations for isl::ast_expr

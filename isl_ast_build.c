@@ -21,6 +21,7 @@
 #include <isl/union_map.h>
 #include <isl_ast_build_private.h>
 #include <isl_ast_private.h>
+#include "isl_ast_type_cast_cache.h"
 #include <isl_config.h>
 
 /* Construct a map that isolates the current dimension.
@@ -81,7 +82,8 @@ static __isl_give isl_ast_build *isl_ast_build_init_derived(
 	isl_multi_aff_free(build->internal2input);
 	build->internal2input = isl_multi_aff_identity(space);
 
-	if (!build->iterators || !build->domain || !build->generated ||
+	if (!build->no_type ||
+	    !build->iterators || !build->domain || !build->generated ||
 	    !build->pending || !build->values || !build->internal2input ||
 	    !build->strides || !build->offsets || !build->options)
 		return isl_ast_build_free(build);
@@ -110,6 +112,14 @@ static __isl_give isl_id *generate_name(isl_ctx *ctx, int i,
 	return isl_id_alloc(ctx, name, NULL);
 }
 
+/* Construct an identifier representing the absence of type information
+ * that is specific to "build".
+ */
+static __isl_give isl_id *build_specific_no_type(isl_ctx *ctx, void *build)
+{
+	return isl_id_alloc(ctx, "#none", build);
+}
+
 /* Create an isl_ast_build with "set" as domain.
  *
  * The input set is usually a parameter domain, but we currently allow it to
@@ -136,6 +146,7 @@ __isl_give isl_ast_build *isl_ast_build_from_context(__isl_take isl_set *set)
 		goto error;
 
 	build->ref = 1;
+	build->no_type = build_specific_no_type(ctx, build);
 	build->domain = set;
 	build->generated = isl_set_copy(build->domain);
 	build->pending = isl_set_universe(isl_set_get_space(build->domain));
@@ -173,6 +184,10 @@ __isl_give isl_ast_build *isl_ast_build_alloc(isl_ctx *ctx)
 	return isl_ast_build_from_context(context);
 }
 
+/* Create a duplicate of the given isl_ast_build.
+ *
+ * The type cast cache, if any, is shared with the original isl_ast_build.
+ */
 __isl_give isl_ast_build *isl_ast_build_dup(__isl_keep isl_ast_build *build)
 {
 	isl_ctx *ctx;
@@ -189,6 +204,11 @@ __isl_give isl_ast_build *isl_ast_build_dup(__isl_keep isl_ast_build *build)
 	dup->ref = 1;
 	dup->outer_pos = build->outer_pos;
 	dup->depth = build->depth;
+	dup->no_type = isl_id_copy(build->no_type);
+	dup->type_names = isl_ast_type_names_copy(build->type_names);
+	dup->type_cast_cache =
+		isl_ast_type_cast_cache_copy(build->type_cast_cache);
+	dup->types = isl_id_to_id_copy(build->types);
 	dup->iterators = isl_id_list_copy(build->iterators);
 	dup->domain = isl_set_copy(build->domain);
 	dup->generated = isl_set_copy(build->generated);
@@ -225,9 +245,13 @@ __isl_give isl_ast_build *isl_ast_build_dup(__isl_keep isl_ast_build *build)
 			dup->loop_type[i] = build->loop_type[i];
 	}
 
-	if (!dup->iterators || !dup->domain || !dup->generated ||
+	if (!dup->no_type ||
+	    !dup->iterators || !dup->domain || !dup->generated ||
 	    !dup->pending || !dup->values ||
 	    !dup->strides || !dup->offsets || !dup->options ||
+	    (build->type_names && !dup->type_names) ||
+	    (build->type_cast_cache && !dup->type_cast_cache) ||
+	    (build->types && !dup->types) ||
 	    (build->internal2input && !dup->internal2input) ||
 	    (build->executed && !dup->executed) ||
 	    (build->value && !dup->value) ||
@@ -293,7 +317,11 @@ __isl_null isl_ast_build *isl_ast_build_free(
 	if (--build->ref > 0)
 		return NULL;
 
+	isl_id_free(build->no_type);
 	isl_id_list_free(build->iterators);
+	isl_id_to_id_free(build->types);
+	isl_ast_type_names_free(build->type_names);
+	isl_ast_type_cast_cache_free(build->type_cast_cache);
 	isl_set_free(build->domain);
 	isl_set_free(build->generated);
 	isl_set_free(build->pending);
@@ -1180,6 +1208,403 @@ isl_size isl_ast_build_dim(__isl_keep isl_ast_build *build,
 	if (!build)
 		return isl_size_error;
 	return isl_set_dim(build->domain, type);
+}
+
+/* Set the type names of "build" based on "type_names".
+ */
+__isl_give isl_ast_build *isl_ast_build_set_type_names(
+	__isl_take isl_ast_build *build,
+	__isl_take isl_pw_multi_aff_list *type_names)
+{
+	build = isl_ast_build_cow(build);
+	if (!build)
+		goto error;
+
+	isl_ast_type_names_free(build->type_names);
+	build->type_names = isl_ast_type_names_alloc(type_names);
+	if (!build->type_names)
+		return isl_ast_build_free(build);
+
+	return build;
+error:
+	isl_pw_multi_aff_list_free(type_names);
+	isl_ast_build_free(build);
+	return NULL;
+}
+
+/* Have any type names been specified on "build"?
+ */
+isl_bool isl_ast_build_has_type_names(__isl_keep isl_ast_build *build)
+{
+	if (!build)
+		return isl_bool_error;
+	return isl_bool_ok(build->type_names != NULL);
+}
+
+/* Return the type names associated to "build".
+ */
+__isl_keep isl_ast_type_names *isl_ast_build_peek_type_names(
+	__isl_keep isl_ast_build *build)
+{
+	if (!build)
+		return NULL;
+	return build->type_names;
+}
+
+/* Initialize the cache of identifier type casts,
+ * if it has not been initialized already and if type names are available.
+ *
+ * Even though the cache is shared by multiple builds,
+ * it starts out in a build with a single reference.
+ */
+__isl_give isl_ast_build *isl_ast_build_init_type_cast_cache(
+	__isl_take isl_ast_build *build)
+{
+	isl_bool has_type_names;
+	isl_ctx *ctx;
+
+	has_type_names = isl_ast_build_has_type_names(build);
+	if (has_type_names < 0)
+		return isl_ast_build_free(build);
+	if (!has_type_names)
+		return build;
+	if (build->type_cast_cache != NULL)
+		return build;
+	build = isl_ast_build_cow(build);
+	if (!build)
+		return NULL;
+
+	ctx = isl_ast_build_get_ctx(build);
+	build->type_cast_cache = isl_ast_type_cast_cache_alloc(ctx);
+	if (!build->type_cast_cache)
+		return isl_ast_build_free(build);
+
+	return build;
+}
+
+/* Has a type cast cache been created for (an ancestor of) this build?
+ */
+isl_bool isl_ast_build_has_type_cast_cache(__isl_keep isl_ast_build *build)
+{
+	if (!build)
+		return isl_bool_error;
+	return isl_bool_ok(build->type_cast_cache != NULL);
+}
+
+/* Return the type cast cache corresponding to this build,
+ * assuming it has one.
+ */
+__isl_keep isl_ast_type_cast_cache *isl_ast_build_peek_type_cast_cache(
+	__isl_keep isl_ast_build *build)
+{
+	if (!build)
+		return NULL;
+	return build->type_cast_cache;
+}
+
+/* Given an expression of type (at least) "src_type", does it need
+ * to be explicitly cast to "dst_type" based on the type information
+ * of "build"?
+ *
+ * If the option "ast_build_omit_narrowing_casts" is not set,
+ * then the cast is needed whenever the two types are not identical.
+ *
+ * Otherwise, if "src_type" covers "dst_type", then no cast is required.
+ */
+isl_bool isl_ast_build_is_cast_needed(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *dst_type, __isl_keep isl_id *src_type)
+{
+	isl_ctx *ctx;
+	isl_bool subtype;
+	isl_ast_type_names *type_names;
+
+	ctx = isl_ast_build_get_ctx(build);
+	if (!isl_options_get_ast_build_omit_narrowing_casts(ctx))
+		return isl_bool_ok(src_type != dst_type);
+	type_names = isl_ast_build_peek_type_names(build);
+	subtype = isl_ast_type_names_is_subtype(type_names, dst_type, src_type);
+	return isl_bool_not(subtype);
+}
+
+/* Internal data structure for simplify_cast.
+ *
+ * "build" is the build containing the type information.
+ * "src_type" is the known type of the loop iterator.
+ */
+struct isl_ast_simplify_cast_data {
+	isl_ast_build *build;
+	isl_id *src_type;
+};
+
+/* isl_ast_type_cast_cache_foreach callback that checks
+ * whether the cast to "type" performed by "cast_expr" is actually
+ * necessary given that the identifier being cast has type data->src_type.
+ * If the cast is not needed, then the cast expression is replaced
+ * by its argument everywhere the cast expression was used.
+ */
+static isl_stat simplify_cast(__isl_take isl_id *type,
+	__isl_take isl_ast_expr *cast_expr, void *user)
+{
+	struct isl_ast_simplify_cast_data *data = user;
+	isl_bool needed;
+
+	needed = isl_ast_build_is_cast_needed(data->build,
+						type, data->src_type);
+
+	if (!needed)
+		cast_expr = isl_ast_expr_drop_cast_inplace(cast_expr);
+
+	isl_id_free(type);
+	isl_ast_expr_free(cast_expr);
+	if (needed < 0 || !cast_expr)
+		return isl_stat_error;
+	return isl_stat_ok;
+}
+
+/* Exploit the fact that the loop iterator corresponding to the current depth
+ * has type "type".
+ *
+ * In particular, if a type cast cache is available,
+ * then remove all casts of this loop iterator that turn out
+ * not to be required.
+ */
+isl_stat isl_ast_build_exploit_iterator_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *type)
+{
+	struct isl_ast_simplify_cast_data data = { build, type };
+	isl_bool has_cache;
+	isl_ast_type_cast_cache *cache;
+	isl_id *id;
+
+	has_cache = isl_ast_build_has_type_cast_cache(build);
+	if (has_cache < 0)
+		return isl_stat_error;
+	if (!has_cache)
+		return isl_stat_ok;
+
+	cache = isl_ast_build_peek_type_cast_cache(build);
+	id = isl_ast_build_get_current_iterator_id(build);
+	return isl_ast_type_cast_cache_foreach(cache, id,
+						&simplify_cast, &data);
+}
+
+/* Remove casts of the schedule iterator corresponding to the current depth
+ * from the type cast cache of "build", if this cache has been created.
+ */
+isl_stat isl_ast_build_pop_type_cast_cache(__isl_keep isl_ast_build *build)
+{
+	isl_bool has_cache;
+	isl_ast_type_cast_cache *cache;
+	isl_id *id;
+
+	has_cache = isl_ast_build_has_type_cast_cache(build);
+	if (has_cache < 0)
+		return isl_stat_error;
+	if (!has_cache)
+		return isl_stat_ok;
+
+	cache = isl_ast_build_peek_type_cast_cache(build);
+	id = isl_ast_build_get_current_iterator_id(build);
+	return isl_ast_type_cast_cache_drop(cache, id);
+}
+
+/* Return the absence of type information identifier associated to "build".
+ */
+__isl_keep isl_id *isl_ast_build_peek_no_type(
+	__isl_keep isl_ast_build *build)
+{
+	if (!build)
+		return NULL;
+	return build->no_type;
+}
+
+/* Return a copy of the absence of type information identifier
+ * associated to "build".
+ */
+__isl_give isl_id *isl_ast_build_get_no_type(
+	__isl_keep isl_ast_build *build)
+{
+	return isl_id_copy(isl_ast_build_peek_no_type(build));
+}
+
+/* Wrapper function around a function "fn" that determines the type
+ * of some expression given an isl_ast_type_names, where the wrapper function
+ * does the same given only an isl_ast_build.
+ *
+ * In particular, check whether any type names have been specified.
+ * If so, call "fn" on these type names.
+ * Otherwise return the identifier representing the absence of type information.
+ */
+static __isl_give isl_id *get_type_from_type_names(
+	__isl_keep isl_ast_build *build,
+	__isl_give isl_id *(*fn)(__isl_keep isl_ast_build *build,
+		__isl_keep isl_ast_type_names *type_names, void *user),
+	void *user)
+{
+	isl_bool has_names;
+	isl_ast_type_names *type_names;
+
+	has_names = isl_ast_build_has_type_names(build);
+	if (has_names < 0)
+		return NULL;
+	if (!has_names)
+		return isl_ast_build_get_no_type(build);
+
+	type_names = isl_ast_build_peek_type_names(build);
+	return fn(build, type_names, user);
+}
+
+/* Return the type needed to evaluate the affine expression "aff",
+ * given that type information is available in "type_names".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+static __isl_give isl_id *get_aff_type_from_type_names(
+	__isl_keep isl_ast_build *build,
+	__isl_keep isl_ast_type_names *type_names, void *user)
+{
+	isl_aff *aff = user;
+
+	return isl_ast_type_names_get_aff_type(type_names, aff, build);
+}
+
+/* Return the type needed to evaluate the affine expression "aff".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+__isl_give isl_id *isl_ast_build_get_aff_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_aff *aff)
+{
+	return get_type_from_type_names(build, &get_aff_type_from_type_names,
+					aff);
+}
+
+/* Internal data structure for isl_ast_build_get_aff_pair_type,
+ * containing the two affine expressions.
+ */
+struct isl_ast_aff_pair_data {
+	isl_aff *aff1;
+	isl_aff *aff2;
+};
+
+/* Helper function for adding an isl_aff to an isl_pw_aff_list.
+ */
+static __isl_give isl_pw_aff_list *isl_pw_aff_list_add_aff(
+	__isl_take isl_pw_aff_list *list, __isl_take isl_aff *aff)
+{
+	return isl_pw_aff_list_add(list, isl_pw_aff_from_aff(aff));
+}
+
+/* Return the type needed to evaluate the affine expressions "aff1" and "aff2",
+ * given that type information is available in "type_names".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+static __isl_give isl_id *get_aff_pair_type_from_type_names(
+	__isl_keep isl_ast_build *build,
+	__isl_keep isl_ast_type_names *type_names, void *user)
+{
+	struct isl_ast_aff_pair_data *data = user;
+	isl_ctx *ctx;
+	isl_id *type;
+	isl_pw_aff_list *l;
+
+	ctx = isl_ast_build_get_ctx(build);
+	l = isl_pw_aff_list_alloc(ctx, 2);
+	l = isl_pw_aff_list_add_aff(l, isl_aff_copy(data->aff1));
+	l = isl_pw_aff_list_add_aff(l, isl_aff_copy(data->aff2));
+	type = isl_ast_type_names_get_pw_aff_list_bounds_type(type_names,
+								l, l, build);
+	isl_pw_aff_list_free(l);
+	return type;
+}
+
+/* Return the type needed to evaluate the affine expressions "aff1" and "aff2".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+__isl_give isl_id *isl_ast_build_get_aff_pair_type(
+	__isl_keep isl_ast_build *build, __isl_keep isl_aff *aff1,
+	__isl_keep isl_aff *aff2)
+{
+	struct isl_ast_aff_pair_data data = { aff1, aff2 };
+
+	return get_type_from_type_names(build,
+				    &get_aff_pair_type_from_type_names, &data);
+}
+
+/* Return the type needed to evaluate the piecewise affine expression "pa",
+ * given that type information is available in "type_names".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+static __isl_give isl_id *get_pw_aff_type_from_type_names(
+	__isl_keep isl_ast_build *build,
+	__isl_keep isl_ast_type_names *type_names, void *user)
+{
+	isl_pw_aff *pa = user;
+
+	return isl_ast_type_names_get_pw_aff_type(type_names, pa, build);
+}
+
+/* Return the type needed to evaluate the piecewise affine expression "pa".
+ * If no such type can be found, then return the identifier
+ * representing the absence of type information.
+ */
+__isl_give isl_id *isl_ast_build_get_pw_aff_type(
+	__isl_keep isl_ast_build *build, __isl_keep isl_pw_aff *pa)
+{
+	return get_type_from_type_names(build, &get_pw_aff_type_from_type_names,
+					pa);
+}
+
+/* Replace the types of parameters known to "build"
+ * by those specified by "types".
+ */
+__isl_give isl_ast_build *isl_ast_build_set_types(
+	__isl_take isl_ast_build *build, __isl_take isl_id_to_id *types)
+{
+	if (!build || !types)
+		goto error;
+
+	if (build->types == types) {
+		isl_id_to_id_free(types);
+		return build;
+	}
+
+	build = isl_ast_build_cow(build);
+	if (!build)
+		goto error;
+
+	isl_id_to_id_free(build->types);
+	build->types = types;
+
+	return build;
+error:
+	isl_id_to_id_free(types);
+	isl_ast_build_free(build);
+	return NULL;
+}
+
+/* Return the type of "name" recorded in "build", if any.
+ * If no type has been recorded for "name", then return the identifier
+ * representing the absence of type information.
+ */
+__isl_give isl_id *isl_ast_build_get_id_type(__isl_keep isl_ast_build *build,
+	__isl_keep isl_id *name)
+{
+	isl_maybe_isl_id res;
+
+	if (!build || !name)
+		return NULL;
+	if (!build->types)
+		return isl_ast_build_get_no_type(build);
+	res = isl_id_to_id_try_get(build->types, name);
+	if (res.valid < 0)
+		return NULL;
+	if (!res.valid)
+		return isl_ast_build_get_no_type(build);
+	return res.value;
 }
 
 /* Return the (schedule) space of "build".
