@@ -20,6 +20,7 @@
 
 #include <assert.h>
 #include <stdlib.h>
+#include <isl/aff.h>
 #include <isl/ast.h>
 #include <isl/ast_build.h>
 #include <isl/id.h>
@@ -36,6 +37,7 @@ struct options {
 	struct isl_options	*isl;
 	unsigned		 atomic;
 	unsigned		 separate;
+	char			*type_names;
 };
 
 ISL_ARGS_START(struct options, options_args)
@@ -44,6 +46,9 @@ ISL_ARG_BOOL(struct options, atomic, 0, "atomic", 0,
 	"globally set the atomic option")
 ISL_ARG_BOOL(struct options, separate, 0, "separate", 0,
 	"globally set the separate option")
+ISL_ARG_STR(struct options, type_names, 0,
+	"type-names", "names", "()",
+	"list of names of signed[bits], unsigned[bits] or any[] types")
 ISL_ARGS_END
 
 ISL_ARG_DEF(cg_options, struct options, options_args)
@@ -95,13 +100,20 @@ static __isl_give isl_id_to_id *parameter_types(__isl_keep isl_ast_build *build,
 	return types;
 }
 
-/* Set the types of the parameters in "context" to suitable types, if possible.
+/* Set the list of type names of "build" based on the "type-names" option and
+ * set the types of the parameters in "context" to suitable types, if possible.
  */
 static __isl_give isl_ast_build *set_type_information(
 	__isl_take isl_ast_build *build, __isl_take isl_set *context,
 	struct options *options)
 {
+	isl_ctx *ctx;
+	isl_pw_multi_aff_list *list;
 	isl_id_to_id *types;
+
+	ctx = isl_ast_build_get_ctx(build);
+	list = isl_pw_multi_aff_list_read_from_str(ctx, options->type_names);
+	build = isl_ast_build_set_type_names(build, list);
 
 	types = parameter_types(build, context);
 	isl_set_free(context);
