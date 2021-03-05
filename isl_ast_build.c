@@ -637,6 +637,23 @@ isl_size isl_ast_build_get_depth(__isl_keep isl_ast_build *build)
 	return build ? build->depth : isl_size_error;
 }
 
+/* Return an affine expression for the schedule iterator corresponding
+ * to the current depth in terms of the (internal) schedule space.
+ */
+__isl_give isl_aff *isl_ast_build_get_iterator(__isl_keep isl_ast_build *build)
+{
+	isl_size depth;
+	isl_space *space;
+	isl_local_space *ls;
+
+	depth = isl_ast_build_get_depth(build);
+	if (depth < 0)
+		return NULL;
+	space = isl_ast_build_get_space(build, 1);
+	ls = isl_local_space_from_space(space);
+	return isl_aff_var_on_domain(ls, isl_dim_set, depth);
+}
+
 /* Prepare for generating code for the next level.
  * In particular, increase the depth and reset any information
  * that is local to the current depth.
