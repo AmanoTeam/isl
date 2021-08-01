@@ -291,12 +291,16 @@ static isl_bool can_select(__isl_keep isl_basic_set *bset, int level,
 	}
 
 	for (i = 0; i < level; ++i) {
+		isl_bool is_eq;
 		int sgn;
 
 		if (selection[i] != DESELECTED)
 			continue;
 
-		if (isl_tab_is_equality(tab, i))
+		is_eq = isl_tab_is_equality(tab, i);
+		if (is_eq < 0)
+			return isl_bool_error;
+		if (is_eq)
 			sgn = 0;
 		else if (isl_tab_is_redundant(tab, i))
 			sgn = 1;

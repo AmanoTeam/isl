@@ -2652,7 +2652,12 @@ __isl_give isl_basic_map *isl_basic_map_update_from_tab(
 		bmap = isl_basic_map_set_to_empty(bmap);
 	else
 		for (i = bmap->n_ineq - 1; i >= 0; --i) {
-			if (isl_tab_is_equality(tab, n_eq + i))
+			isl_bool is_eq;
+
+			is_eq = isl_tab_is_equality(tab, n_eq + i);
+			if (is_eq < 0)
+				return isl_basic_map_free(bmap);
+			if (is_eq)
 				isl_basic_map_inequality_to_equality(bmap, i);
 			else if (isl_tab_is_redundant(tab, n_eq + i))
 				isl_basic_map_drop_inequality(bmap, i);
@@ -3261,7 +3266,12 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
 
 	n_eq = tab->n_eq;
 	for (i = bmap->n_ineq - 1; i >= 0; --i) {
-		if (!isl_tab_is_equality(tab, bmap->n_eq + i))
+		isl_bool is_eq;
+
+		is_eq = isl_tab_is_equality(tab, bmap->n_eq + i);
+		if (is_eq < 0)
+			return isl_basic_map_free(bmap);
+		if (!is_eq)
 			continue;
 		isl_basic_map_inequality_to_equality(bmap, i);
 		if (rotate_constraints_right(tab, 0, tab->n_eq + i + 1) < 0)
@@ -3403,27 +3413,29 @@ int isl_tab_detect_redundant(struct isl_tab *tab)
 	return 0;
 }
 
-int isl_tab_is_equality(struct isl_tab *tab, int con)
+isl_bool isl_tab_is_equality(struct isl_tab *tab, int con)
 {
 	int row;
+	int is_eq;
 	unsigned off;
 
 	if (!tab)
-		return -1;
+		return isl_bool_error;
 	if (tab->con[con].is_zero)
-		return 1;
+		return isl_bool_true;
 	if (tab->con[con].is_redundant)
-		return 0;
+		return isl_bool_false;
 	if (!tab->con[con].is_row)
-		return tab->con[con].index < tab->n_dead;
+		return isl_bool_ok(tab->con[con].index < tab->n_dead);
 
 	row = tab->con[con].index;
 
 	off = 2 + tab->M;
-	return isl_int_is_zero(tab->mat->row[row][1]) &&
+	is_eq = isl_int_is_zero(tab->mat->row[row][1]) &&
 		!row_is_big(tab, row) &&
 		!isl_seq_any_non_zero(tab->mat->row[row] + off + tab->n_dead,
 					tab->n_col - tab->n_dead);
+	return isl_bool_ok(is_eq);
 }
 
 /* Return the minimal value of the affine expression "f" with denominator

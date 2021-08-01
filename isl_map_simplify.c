@@ -3505,6 +3505,8 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 
 	n_ineq = bset->n_ineq;
 	for (i = n_ineq - 1; i >= 0; --i) {
+		isl_bool is_eq;
+
 		if (row[i] < 0) {
 			if (isl_basic_set_drop_inequality(bset, i) < 0)
 				return isl_basic_set_free(bset);
@@ -3513,7 +3515,10 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 		if (!tab)
 			continue;
 		n_eq = tab->n_eq;
-		if (isl_tab_is_equality(tab, n_eq + row[i])) {
+		is_eq = isl_tab_is_equality(tab, n_eq + row[i]);
+		if (is_eq < 0)
+			return isl_basic_set_free(bset);
+		if (is_eq) {
 			isl_basic_map_inequality_to_equality(bset, i);
 			found_equality = 1;
 		} else if (isl_tab_is_redundant(tab, n_eq + row[i])) {

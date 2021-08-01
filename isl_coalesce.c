@@ -1128,9 +1128,15 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 	struct isl_tab_undo *snap, *snap2;
 	unsigned n_eq = info[i].bmap->n_eq;
 
-	for (l = 0; l < n; ++l)
-		if (isl_tab_is_equality(info[i].tab, n_eq + relax[l]))
+	for (l = 0; l < n; ++l) {
+		isl_bool is_eq;
+
+		is_eq = isl_tab_is_equality(info[i].tab, n_eq + relax[l]);
+		if (is_eq < 0)
+			return isl_change_error;
+		else if (is_eq)
 			return isl_change_none;
+	}
 
 	snap = isl_tab_snap(info[i].tab);
 	for (l = 0; l < n; ++l)
