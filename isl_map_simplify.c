@@ -3648,7 +3648,7 @@ static __isl_give isl_basic_set *uset_gist_full(__isl_take isl_basic_set *bset,
 		goto error;
 	for (i = bset->n_ineq - 1; i >= 0; --i) {
 		isl_basic_set *test;
-		int is_empty;
+		isl_bool is_empty;
 
 		if (row[i] < 0)
 			continue;
