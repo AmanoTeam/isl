@@ -470,7 +470,7 @@ static __isl_give isl_basic_map *add_valid_constraints(
  * is greater than the number of constraints of basic maps i and j combined?
  * Equalities are counted as two inequalities.
  */
-static int number_of_constraints_increases(int i, int j,
+static isl_bool number_of_constraints_increases(int i, int j,
 	struct isl_coalesce_info *info,
 	__isl_keep isl_basic_map *bmap, struct isl_tab *tab)
 {
@@ -484,7 +484,7 @@ static int number_of_constraints_increases(int i, int j,
 		if (!isl_tab_is_redundant(tab, bmap->n_eq + k))
 			++n_new;
 
-	return n_new > n_old;
+	return isl_bool_ok(n_new > n_old);
 }
 
 /* Replace the pair of basic maps i and j by the basic map bounded
@@ -519,6 +519,7 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 	int k, l;
 	struct isl_basic_map *fused = NULL;
 	struct isl_tab *fused_tab = NULL;
+	isl_bool skip = isl_bool_false;
 	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
 	unsigned extra_rows = extra ? extra->n_row : 0;
 	unsigned n_eq, n_ineq;
@@ -578,8 +579,12 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 	if (isl_tab_detect_redundant(fused_tab) < 0)
 		goto error;
 
-	if (check_number &&
-	    number_of_constraints_increases(i, j, info, fused, fused_tab)) {
+	if (check_number)
+		skip = number_of_constraints_increases(i, j, info, fused,
+							fused_tab);
+	if (skip < 0)
+		goto error;
+	if (skip) {
 		isl_tab_free(fused_tab);
 		isl_basic_map_free(fused);
 		return isl_change_none;
