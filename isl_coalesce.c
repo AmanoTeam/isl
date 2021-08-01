@@ -109,7 +109,13 @@ static int *ineq_status_in(__isl_keep isl_basic_map *bmap_i,
 		return NULL;
 
 	for (k = 0; k < bmap_i->n_ineq; ++k) {
-		if (tab_i && isl_tab_is_redundant(tab_i, n_eq + k)) {
+		isl_bool red = isl_bool_false;
+
+		if (tab_i)
+			red = isl_tab_is_redundant(tab_i, n_eq + k);
+		if (red < 0)
+			goto error;
+		if (red) {
 			ineq[k] = STATUS_REDUNDANT;
 			continue;
 		}
@@ -480,9 +486,15 @@ static isl_bool number_of_constraints_increases(int i, int j,
 	n_old += 2 * info[j].bmap->n_eq + info[j].bmap->n_ineq;
 
 	n_new = 2 * bmap->n_eq;
-	for (k = 0; k < bmap->n_ineq; ++k)
-		if (!isl_tab_is_redundant(tab, bmap->n_eq + k))
+	for (k = 0; k < bmap->n_ineq; ++k) {
+		isl_bool red;
+
+		red = isl_tab_is_redundant(tab, bmap->n_eq + k);
+		if (red < 0)
+			return isl_bool_error;
+		if (!red)
 			++n_new;
+	}
 
 	return isl_bool_ok(n_new > n_old);
 }
@@ -1148,7 +1160,12 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 		if (isl_tab_relax(info[i].tab, n_eq + relax[l]) < 0)
 			return isl_change_error;
 	for (l = 0; l < n; ++l) {
-		if (!isl_tab_is_redundant(info[i].tab, n_eq + relax[l]))
+		isl_bool red;
+
+		red = isl_tab_is_redundant(info[i].tab, n_eq + relax[l]);
+		if (red < 0)
+			return isl_change_error;
+		if (!red)
 			continue;
 		if (isl_tab_rollback(info[i].tab, snap) < 0)
 			return isl_change_error;
@@ -1373,6 +1390,7 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 	w = wraps->mat->n_row;
 
 	for (l = 0; l < bmap->n_ineq; ++l) {
+		isl_bool red;
 		int is_valid = info->ineq[l] == STATUS_VALID;
 		if ((!add_valid && is_valid) ||
 		    info->ineq[l] == STATUS_REDUNDANT)
@@ -1381,7 +1399,10 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 			continue;
 		if (isl_seq_eq(bound, bmap->ineq[l], len))
 			continue;
-		if (isl_tab_is_redundant(info->tab, bmap->n_eq + l))
+		red = isl_tab_is_redundant(info->tab, bmap->n_eq + l);
+		if (red < 0)
+			return isl_stat_error;
+		if (red)
 			continue;
 
 		added = add_wrap(wraps, w, bound, bmap->ineq[l], len, set, 0);
@@ -1511,7 +1532,7 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
 	if (n_eq < 0 || n_ineq < 0)
 		return isl_bool_error;
 	for (l = 0; l < n_ineq; ++l) {
-		int red;
+		isl_bool red;
 
 		if (info->ineq[l] != STATUS_CUT)
 			continue;
@@ -3211,7 +3232,12 @@ static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
 
 	n_eq = info->bmap->n_eq;
 	for (i = 0; i < n_ineq; ++i) {
-		if (isl_tab_is_redundant(info->tab, n_eq + i))
+		isl_bool red;
+
+		red = isl_tab_is_redundant(info->tab, n_eq + i);
+		if (red < 0)
+			return isl_stat_error;
+		if (red)
 			info->ineq[i] = STATUS_REDUNDANT;
 	}
 

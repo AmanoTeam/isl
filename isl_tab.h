@@ -222,7 +222,7 @@ isl_stat isl_tab_track_bset(struct isl_tab *tab, __isl_take isl_basic_set *bset)
 __isl_keep isl_basic_set *isl_tab_peek_bset(struct isl_tab *tab);
 
 isl_bool isl_tab_is_equality(struct isl_tab *tab, int con);
-int isl_tab_is_redundant(struct isl_tab *tab, int con);
+isl_bool isl_tab_is_redundant(struct isl_tab *tab, int con);
 
 int isl_tab_sample_is_integer(struct isl_tab *tab);
 __isl_give isl_vec *isl_tab_get_sample_value(struct isl_tab *tab);

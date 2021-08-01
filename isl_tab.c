@@ -2652,14 +2652,19 @@ __isl_give isl_basic_map *isl_basic_map_update_from_tab(
 		bmap = isl_basic_map_set_to_empty(bmap);
 	else
 		for (i = bmap->n_ineq - 1; i >= 0; --i) {
-			isl_bool is_eq;
+			isl_bool is_eq, red;
 
 			is_eq = isl_tab_is_equality(tab, n_eq + i);
 			if (is_eq < 0)
 				return isl_basic_map_free(bmap);
-			if (is_eq)
+			if (is_eq) {
 				isl_basic_map_inequality_to_equality(bmap, i);
-			else if (isl_tab_is_redundant(tab, n_eq + i))
+				continue;
+			}
+			red = isl_tab_is_redundant(tab, n_eq + i);
+			if (red < 0)
+				return isl_basic_map_free(bmap);
+			if (red)
 				isl_basic_map_drop_inequality(bmap, i);
 		}
 	if (bmap->n_eq != n_eq)
@@ -3525,15 +3530,18 @@ enum isl_lp_result isl_tab_min(struct isl_tab *tab,
  * tab->n_redundant positions (or removes the row, assigning it index -1),
  * so the final test is actually redundant itself.
  */
-int isl_tab_is_redundant(struct isl_tab *tab, int con)
+isl_bool isl_tab_is_redundant(struct isl_tab *tab, int con)
 {
+	int res;
+
 	if (isl_tab_check_con(tab, con) < 0)
-		return -1;
+		return isl_bool_error;
 	if (tab->con[con].is_zero)
-		return 0;
+		return isl_bool_false;
 	if (tab->con[con].is_redundant)
-		return 1;
-	return tab->con[con].is_row && tab->con[con].index < tab->n_redundant;
+		return isl_bool_true;
+	res = tab->con[con].is_row && tab->con[con].index < tab->n_redundant;
+	return isl_bool_ok(res);
 }
 
 /* Is variable "var" of "tab" fixed to a constant value by its row

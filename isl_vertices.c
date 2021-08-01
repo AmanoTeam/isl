@@ -265,11 +265,14 @@ static isl_bool can_select(__isl_keep isl_basic_set *bset, int level,
 	int *selection)
 {
 	int i;
-	isl_bool indep;
+	isl_bool red, indep;
 	isl_size ovar;
 	struct isl_tab_undo *snap;
 
-	if (isl_tab_is_redundant(tab, level))
+	red = isl_tab_is_redundant(tab, level);
+	if (red < 0)
+		return isl_bool_error;
+	if (red)
 		return isl_bool_false;
 
 	ovar = isl_space_offset(bset->dim, isl_dim_set);
@@ -291,18 +294,19 @@ static isl_bool can_select(__isl_keep isl_basic_set *bset, int level,
 	}
 
 	for (i = 0; i < level; ++i) {
-		isl_bool is_eq;
+		isl_bool is_eq, red;
 		int sgn;
 
 		if (selection[i] != DESELECTED)
 			continue;
 
 		is_eq = isl_tab_is_equality(tab, i);
-		if (is_eq < 0)
+		red = isl_tab_is_redundant(tab, i);
+		if (is_eq < 0 || red < 0)
 			return isl_bool_error;
 		if (is_eq)
 			sgn = 0;
-		else if (isl_tab_is_redundant(tab, i))
+		else if (red)
 			sgn = 1;
 		else
 			sgn = isl_tab_sign_of_max(tab, i);
