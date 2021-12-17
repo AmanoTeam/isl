@@ -657,6 +657,17 @@ error:
 	return NULL;
 }
 
+/* Create an expression representing a cast of "expr" to "type".
+ */
+__isl_give isl_ast_expr *isl_ast_expr_cast(__isl_take isl_ast_expr *expr,
+	__isl_take isl_id *type)
+{
+	isl_ast_expr *type_expr;
+
+	type_expr = isl_ast_expr_from_id(type);
+	return isl_ast_expr_alloc_binary(isl_ast_expr_op_cast, type_expr, expr);
+}
+
 /* Create an expression representing the sum of "expr1" and "expr2".
  */
 __isl_give isl_ast_expr *isl_ast_expr_add(__isl_take isl_ast_expr *expr1,
@@ -2000,7 +2011,8 @@ static int op_prec[] = {
 	[isl_ast_expr_op_call] = 2,
 	[isl_ast_expr_op_access] = 2,
 	[isl_ast_expr_op_member] = 2,
-	[isl_ast_expr_op_address_of] = 3
+	[isl_ast_expr_op_address_of] = 3,
+	[isl_ast_expr_op_cast] = 3,
 };
 
 /* Is the operator left-to-right associative?
@@ -2031,7 +2043,8 @@ static int op_left[] = {
 	[isl_ast_expr_op_call] = 1,
 	[isl_ast_expr_op_access] = 1,
 	[isl_ast_expr_op_member] = 1,
-	[isl_ast_expr_op_address_of] = 0
+	[isl_ast_expr_op_address_of] = 0,
+	[isl_ast_expr_op_cast] = 0,
 };
 
 static int is_and(enum isl_ast_expr_op_type op)
@@ -2126,7 +2139,7 @@ static __isl_give isl_printer *print_sub_expr_c(__isl_take isl_printer *p,
 	return p;
 }
 
-#define isl_ast_expr_op_last	isl_ast_expr_op_address_of
+#define isl_ast_expr_op_last	isl_ast_expr_op_cast
 
 /* Data structure that holds the user-specified textual
  * representations for the operators in C format.
@@ -2433,6 +2446,13 @@ static __isl_give isl_printer *print_ast_expr_c(__isl_take isl_printer *p,
 			p = print_at_c(p, expr->u.op.args, 2);
 			break;
 		}
+		if (expr->u.op.op == isl_ast_expr_op_cast) {
+			p = isl_printer_print_str(p, "(");
+			p = print_at_c(p, expr->u.op.args, 0);
+			p = isl_printer_print_str(p, ") ");
+			p = print_sub_expr_c(p, expr, 1, 0);
+			break;
+		}
 		if (n != 2)
 			isl_die(isl_printer_get_ctx(p), isl_error_internal,
 				"operation should have two arguments",
@@ -2487,7 +2507,8 @@ static char *op_str[] = {
 	[isl_ast_expr_op_call] = "call",
 	[isl_ast_expr_op_access] = "access",
 	[isl_ast_expr_op_member] = "member",
-	[isl_ast_expr_op_address_of] = "address_of"
+	[isl_ast_expr_op_address_of] = "address_of",
+	[isl_ast_expr_op_cast] = "cast",
 };
 
 static __isl_give isl_printer *print_ast_expr_isl(__isl_take isl_printer *p,

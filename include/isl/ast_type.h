@@ -40,7 +40,8 @@ enum isl_ast_expr_op_type {
 	isl_ast_expr_op_call,
 	isl_ast_expr_op_access,
 	isl_ast_expr_op_member,
-	isl_ast_expr_op_address_of
+	isl_ast_expr_op_address_of,
+	isl_ast_expr_op_cast,
 };
 
 #define isl_ast_op_type		isl_ast_expr_op_type

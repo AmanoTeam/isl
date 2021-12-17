@@ -118,6 +118,14 @@ ast_expr_op_call uncheck(checked::ast_expr_op_call obj) {
 	return manage(obj.copy()).as<ast_expr_op>().as<ast_expr_op_call>();
 }
 
+checked::ast_expr_op_cast check(ast_expr_op_cast obj) {
+	return checked::manage(obj.copy()).as<checked::ast_expr_op>().as<checked::ast_expr_op_cast>();
+}
+
+ast_expr_op_cast uncheck(checked::ast_expr_op_cast obj) {
+	return manage(obj.copy()).as<ast_expr_op>().as<ast_expr_op_cast>();
+}
+
 checked::ast_expr_op_cond check(ast_expr_op_cond obj) {
 	return checked::manage(obj.copy()).as<checked::ast_expr_op>().as<checked::ast_expr_op_cond>();
 }

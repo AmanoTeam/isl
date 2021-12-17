@@ -12127,6 +12127,11 @@ the member of the structure being accessed.
 
 The address of its single argument, which is always an array access.
 
+=item C<isl_ast_expr_op_cast>
+
+A cast of the second argument to a type specified by the first argument,
+which is always an identifier expression.
+
 =back
 
 	#include <isl/ast.h>

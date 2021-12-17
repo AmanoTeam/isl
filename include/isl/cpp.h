@@ -298,6 +298,7 @@ class ast_expr_op_address_of;
 class ast_expr_op_and;
 class ast_expr_op_and_then;
 class ast_expr_op_call;
+class ast_expr_op_cast;
 class ast_expr_op_cond;
 class ast_expr_op_div;
 class ast_expr_op_eq;
@@ -884,6 +885,25 @@ class ast_expr_op_call : public ast_expr_op {
   inline /* implicit */ ast_expr_op_call();
   inline /* implicit */ ast_expr_op_call(const ast_expr_op_call &obj);
   inline ast_expr_op_call &operator=(ast_expr_op_call obj);
+  inline isl::ctx ctx() const;
+
+};
+
+// declarations for isl::ast_expr_op_cast
+
+class ast_expr_op_cast : public ast_expr_op {
+  template <class T>
+  friend bool ast_expr_op::isa() const;
+  friend ast_expr_op_cast ast_expr_op::as<ast_expr_op_cast>() const;
+  static const auto type = isl_ast_expr_op_cast;
+
+ protected:
+  inline explicit ast_expr_op_cast(__isl_take isl_ast_expr *ptr);
+
+ public:
+  inline /* implicit */ ast_expr_op_cast();
+  inline /* implicit */ ast_expr_op_cast(const ast_expr_op_cast &obj);
+  inline ast_expr_op_cast &operator=(ast_expr_op_cast obj);
   inline isl::ctx ctx() const;
 
 };
@@ -7154,6 +7174,41 @@ isl::ctx ast_expr_op_call::ctx() const {
 }
 
 inline std::ostream &operator<<(std::ostream &os, const ast_expr_op_call &obj)
+{
+  if (!obj.get())
+    exception::throw_invalid("NULL input", __FILE__, __LINE__);
+  auto saved_ctx = isl_ast_expr_get_ctx(obj.get());
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  char *str = isl_ast_expr_to_str(obj.get());
+  if (!str)
+    exception::throw_last_error(saved_ctx);
+  os << str;
+  free(str);
+  return os;
+}
+
+// implementations for isl::ast_expr_op_cast
+ast_expr_op_cast::ast_expr_op_cast(__isl_take isl_ast_expr *ptr)
+    : ast_expr_op(ptr) {}
+
+ast_expr_op_cast::ast_expr_op_cast()
+    : ast_expr_op() {}
+
+ast_expr_op_cast::ast_expr_op_cast(const ast_expr_op_cast &obj)
+    : ast_expr_op(obj)
+{
+}
+
+ast_expr_op_cast &ast_expr_op_cast::operator=(ast_expr_op_cast obj) {
+  std::swap(this->ptr, obj.ptr);
+  return *this;
+}
+
+isl::ctx ast_expr_op_cast::ctx() const {
+  return isl::ctx(isl_ast_expr_get_ctx(ptr));
+}
+
+inline std::ostream &operator<<(std::ostream &os, const ast_expr_op_cast &obj)
 {
   if (!obj.get())
     exception::throw_invalid("NULL input", __FILE__, __LINE__);

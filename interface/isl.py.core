@@ -5992,6 +5992,10 @@ class ast_expr_op(ast_expr):
             self.ctx = args[0].ctx
             self.ptr = isl.isl_ast_expr_copy(args[0].ptr)
             return
+        if len(args) == 1 and isinstance(args[0], ast_expr_op_cast):
+            self.ctx = args[0].ctx
+            self.ptr = isl.isl_ast_expr_copy(args[0].ptr)
+            return
         raise Error
     def __del__(self):
         if hasattr(self, 'ptr'):
@@ -6051,6 +6055,8 @@ class ast_expr_op(ast_expr):
                 return ast_expr_op_member(**keywords)
             if type == 25:
                 return ast_expr_op_address_of(**keywords)
+            if type == 26:
+                return ast_expr_op_cast(**keywords)
             raise Error
         return super(ast_expr_op, cls).__new__(cls)
     def __str__(arg0):
@@ -6314,6 +6320,42 @@ class ast_expr_op_call(ast_expr_op):
             return 'isl.ast_expr_op_call("""%s""")' % s
         else:
             return 'isl.ast_expr_op_call("%s")' % s
+
+isl.isl_ast_expr_copy.restype = c_void_p
+isl.isl_ast_expr_copy.argtypes = [c_void_p]
+isl.isl_ast_expr_free.restype = c_void_p
+isl.isl_ast_expr_free.argtypes = [c_void_p]
+isl.isl_ast_expr_to_str.restype = POINTER(c_char)
+isl.isl_ast_expr_to_str.argtypes = [c_void_p]
+
+class ast_expr_op_cast(ast_expr_op):
+    def __init__(self, *args, **keywords):
+        if "ptr" in keywords:
+            self.ctx = keywords["ctx"]
+            self.ptr = keywords["ptr"]
+            return
+        raise Error
+    def __del__(self):
+        if hasattr(self, 'ptr'):
+            isl.isl_ast_expr_free(self.ptr)
+    def __new__(cls, *args, **keywords):
+        return super(ast_expr_op_cast, cls).__new__(cls)
+    def __str__(arg0):
+        try:
+            if not arg0.__class__ is ast_expr_op_cast:
+                arg0 = ast_expr_op_cast(arg0)
+        except:
+            raise
+        ptr = isl.isl_ast_expr_to_str(arg0.ptr)
+        res = cast(ptr, c_char_p).value.decode('ascii')
+        libc.free(ptr)
+        return res
+    def __repr__(self):
+        s = str(self)
+        if '"' in s:
+            return 'isl.ast_expr_op_cast("""%s""")' % s
+        else:
+            return 'isl.ast_expr_op_cast("%s")' % s
 
 isl.isl_ast_expr_copy.restype = c_void_p
 isl.isl_ast_expr_copy.argtypes = [c_void_p]
