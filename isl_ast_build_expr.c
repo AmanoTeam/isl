@@ -524,6 +524,25 @@ static void isl_aff_expr_init_expr(struct isl_aff_expr *aff_expr, isl_ctx *ctx)
 	aff_expr->aff = NULL;
 }
 
+/* Initialize "aff_expr" with a zero AST expression,
+ * initializing aff_expr->aff as well if "init_aff" is set to indicate
+ * the need to keep track of the corresponding affine function.
+ * In particular, aff_expr->aff is initialized to a zero function
+ * in the same space as "aff".
+ */
+static void isl_aff_expr_init(struct isl_aff_expr *aff_expr,
+	__isl_keep isl_aff *aff, int init_aff)
+{
+	isl_local_space *ls;
+
+	isl_aff_expr_init_expr(aff_expr, isl_aff_get_ctx(aff));
+	if (!init_aff)
+		return;
+
+	ls = isl_aff_get_domain_local_space(aff);
+	aff_expr->aff = isl_aff_zero_on_domain(ls);
+}
+
 /* Add "aff" and "expr" to the fields of "aff_expr".
  * "aff" may be NULL if aff_expr->aff is set to NULL.
  */
@@ -1876,6 +1895,39 @@ static __isl_give isl_ast_expr *extract_stride_constraint(
 	return expr;
 }
 
+/* Add terms to the fields of "aff_expr" for each variable in "aff".
+ * "aff" is assumed to have a zero constant term.
+ * The AST expression result is simplified in terms of data->build->domain.
+ *
+ * Since the indirectly called isl_ast_expr_add_term may move
+ * part of data->cst to the constructed AST expression (subtracting
+ * this value from data->cst), this value needs to be added
+ * to the affine function that the AST expression is meant to represent
+ * as well.
+ */
+static void isl_aff_expr_add_terms(struct isl_aff_expr *aff_expr,
+	__isl_take isl_aff *aff, struct isl_ast_add_term_data *data)
+{
+	isl_val *cst;
+
+	cst = isl_val_copy(data->cst);
+	aff_expr->expr = add_terms(aff_expr->expr, aff, data);
+	cst = isl_val_sub(cst, isl_val_copy(data->cst));
+
+	aff_expr->aff = isl_aff_add(aff_expr->aff, aff);
+	aff_expr->aff = isl_aff_add_constant_val(aff_expr->aff, cst);
+}
+
+/* Add "cst" to the fields of "aff_expr".
+ */
+static void isl_aff_expr_add_cst(struct isl_aff_expr *aff_expr,
+	__isl_take isl_val *cst)
+{
+	aff_expr->aff =
+		isl_aff_add_constant_val(aff_expr->aff, isl_val_copy(cst));
+	aff_expr->expr = isl_ast_expr_add_int(aff_expr->expr, cst);
+}
+
 /* Construct an isl_ast_expr evaluating
  *
  *	"expr_pos" == "expr_neg", if "eq" is set, or
@@ -1930,19 +1982,13 @@ static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 {
 	isl_bool cst_is_pos;
 	struct isl_aff_expr pos, neg;
-	isl_ctx *ctx;
-	isl_ast_expr *expr_pos;
-	isl_ast_expr *expr_neg;
 	isl_aff *aff_pos, *aff_neg;
 	struct isl_ast_add_term_data data;
 
-	ctx = isl_aff_get_ctx(aff);
-	isl_aff_expr_init_expr(&pos, ctx);
-	isl_aff_expr_init_expr(&neg, ctx);
+	isl_aff_expr_init(&pos, aff, 0);
+	isl_aff_expr_init(&neg, aff, 0);
 
 	aff = extract_modulos(aff, &pos, &neg, build);
-	expr_pos = pos.expr;
-	expr_neg = neg.expr;
 
 	data.build = build;
 	data.ls = isl_aff_get_domain_local_space(aff);
@@ -1951,27 +1997,26 @@ static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 	aff_pos = coefficients_of_sign(isl_aff_copy(aff), 1);
 	aff_neg = isl_aff_neg(coefficients_of_sign(aff, -1));
 
-	expr_pos = add_terms(expr_pos, aff_pos, &data);
+	isl_aff_expr_add_terms(&pos, aff_pos, &data);
 	data.cst = isl_val_neg(data.cst);
-	expr_neg = add_terms(expr_neg, aff_neg, &data);
+	isl_aff_expr_add_terms(&neg, aff_neg, &data);
 	data.cst = isl_val_neg(data.cst);
 	isl_local_space_free(data.ls);
 
 	cst_is_pos =
-	    constant_is_considered_positive(data.cst, expr_pos, expr_neg);
+	    constant_is_considered_positive(data.cst, pos.expr, neg.expr);
 	if (cst_is_pos < 0)
-		expr_pos = isl_ast_expr_free(expr_pos);
+		pos.expr = isl_ast_expr_free(pos.expr);
 
 	if (cst_is_pos) {
-		expr_pos = isl_ast_expr_add_int(expr_pos, data.cst);
+		isl_aff_expr_add_cst(&pos, data.cst);
 	} else {
-		data.cst = isl_val_neg(data.cst);
-		expr_neg = isl_ast_expr_add_int(expr_neg, data.cst);
+		isl_aff_expr_add_cst(&neg, isl_val_neg(data.cst));
 	}
 
-	isl_aff_free(aff_pos);
-	isl_aff_free(aff_neg);
-	return construct_constraint_expr(eq, expr_pos, expr_neg);
+	isl_aff_free(pos.aff);
+	isl_aff_free(neg.aff);
+	return construct_constraint_expr(eq, pos.expr, neg.expr);
 }
 
 /* Construct an isl_ast_expr that evaluates the condition "constraint".
