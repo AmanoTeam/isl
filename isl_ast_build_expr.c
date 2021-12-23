@@ -504,12 +504,44 @@ error:
 	return NULL;
 }
 
+/* An AST expression, together with (optionally) the affine function
+ * it represents.
+ * "aff" is set to NULL if there is no need to keep track
+ * of the affine function.
+ */
+struct isl_aff_expr {
+	isl_aff *aff;
+	isl_ast_expr *expr;
+};
+
+/* Initialize "aff_expr" with a zero AST expression.
+ * The "aff" field is initialized to NULL indicating
+ * that there is no need to keep track of the corresponding affine function.
+ */
+static void isl_aff_expr_init_expr(struct isl_aff_expr *aff_expr, isl_ctx *ctx)
+{
+	aff_expr->expr = isl_ast_expr_alloc_int_si(ctx, 0);
+	aff_expr->aff = NULL;
+}
+
+/* Add "aff" and "expr" to the fields of "aff_expr".
+ * "aff" may be NULL if aff_expr->aff is set to NULL.
+ */
+void isl_aff_expr_add(struct isl_aff_expr *aff_expr,
+	__isl_take isl_aff *aff, __isl_take isl_ast_expr *expr)
+{
+	aff_expr->aff = isl_aff_add(aff_expr->aff, aff);
+	aff_expr->expr = ast_expr_add(aff_expr->expr, expr);
+}
+
 /* Internal data structure used inside extract_modulos.
  *
  * If any modulo expressions are detected in "aff", then the
  * expression is removed from "aff" and added to either "pos" or "neg"
  * depending on the sign of the coefficient of the modulo expression
  * inside "aff".
+ * If pos->aff and neg->aff have been initialized, then they
+ * are updated as well.
  *
  * "add" is an expression that needs to be added to "aff" at the end of
  * the computation.  It is NULL as long as no modulos have been extracted.
@@ -533,8 +565,8 @@ struct isl_extract_mod_data {
 	isl_ast_build *build;
 	isl_aff *aff;
 
-	isl_ast_expr *pos;
-	isl_ast_expr *neg;
+	struct isl_aff_expr *pos;
+	struct isl_aff_expr *neg;
 
 	isl_aff *add;
 
@@ -591,6 +623,8 @@ static isl_bool is_even_test(struct isl_extract_mod_data *data,
  *	abs(f) * (arg mod d)
  *
  * to data->neg or data->pos depending on the sign of -f.
+ * This includes the "aff" fields of those structures,
+ * if they have been initialized.
  *
  * In the special case that "arg mod d" is of the form "(lin - 1) mod 2",
  * with "lin" some linear expression, first replace
@@ -611,6 +645,7 @@ static isl_stat extract_term_and_mod(struct isl_extract_mod_data *data,
 	__isl_take isl_aff *term, __isl_take isl_aff *arg)
 {
 	isl_bool even;
+	isl_aff *aff;
 	isl_ast_expr *expr;
 	int s;
 
@@ -626,12 +661,17 @@ static isl_stat extract_term_and_mod(struct isl_extract_mod_data *data,
 	data->v = isl_val_div(data->v, isl_val_copy(data->d));
 	s = isl_val_sgn(data->v);
 	data->v = isl_val_abs(data->v);
+
 	expr = isl_ast_expr_mod(data->v, arg, data->d, data->build);
-	isl_aff_free(arg);
+	if (!data->neg->aff && !data->pos->aff)
+		arg = isl_aff_free(arg);
+	aff = isl_aff_mod_val(arg, isl_val_copy(data->d));
+	aff = isl_aff_scale_val(aff, isl_val_copy(data->v));
+
 	if (s > 0)
-		data->neg = ast_expr_add(data->neg, expr);
+		isl_aff_expr_add(data->neg, aff, expr);
 	else
-		data->pos = ast_expr_add(data->pos, expr);
+		isl_aff_expr_add(data->pos, aff, expr);
 	data->aff = isl_aff_set_coefficient_si(data->aff,
 						isl_dim_div, data->i, 0);
 	if (s < 0)
@@ -1352,7 +1392,7 @@ static int extract_modulo(struct isl_extract_mod_data *data)
 
 /* Check if "aff" involves any (implicit) modulo computations.
  * If so, remove them from aff and add expressions corresponding
- * to those modulo computations to *pos and/or *neg.
+ * to those modulo computations to the fields of "pos" and/or "neg".
  * We only do this if the option ast_build_prefer_pdiv is set.
  *
  * "aff" is assumed to be an integer affine expression.
@@ -1374,10 +1414,10 @@ static int extract_modulo(struct isl_extract_mod_data *data)
  * If f < 0, we add ((-f) * (a mod m)) to *pos.
  */
 static __isl_give isl_aff *extract_modulos(__isl_take isl_aff *aff,
-	__isl_keep isl_ast_expr **pos, __isl_keep isl_ast_expr **neg,
+	struct isl_aff_expr *pos, struct isl_aff_expr *neg,
 	__isl_keep isl_ast_build *build)
 {
-	struct isl_extract_mod_data data = { build, aff, *pos, *neg };
+	struct isl_extract_mod_data data = { build, aff, pos, neg };
 	isl_ctx *ctx;
 	isl_size n;
 
@@ -1411,8 +1451,6 @@ static __isl_give isl_aff *extract_modulos(__isl_take isl_aff *aff,
 	if (data.add)
 		data.aff = isl_aff_add(data.aff, data.add);
 
-	*pos = data.pos;
-	*neg = data.neg;
 	return data.aff;
 }
 
@@ -1602,19 +1640,23 @@ __isl_give isl_ast_expr *isl_ast_expr_from_aff(__isl_take isl_aff *aff,
 	__isl_keep isl_ast_build *build)
 {
 	isl_ctx *ctx = isl_aff_get_ctx(aff);
-	isl_ast_expr *expr, *expr_neg;
+	struct isl_aff_expr pos, neg;
+	isl_ast_expr *expr;
 	struct isl_ast_add_term_data term_data;
 
 	if (!aff)
 		return NULL;
 
 	expr = isl_ast_expr_alloc_int_si(ctx, 0);
-	expr_neg = isl_ast_expr_alloc_int_si(ctx, 0);
 
 	aff = extract_rational(aff, &expr, build);
 
-	aff = extract_modulos(aff, &expr, &expr_neg, build);
-	expr = ast_expr_sub(expr, expr_neg);
+	isl_aff_expr_init_expr(&pos, ctx);
+	isl_aff_expr_init_expr(&neg, ctx);
+
+	aff = extract_modulos(aff, &pos, &neg, build);
+	expr = ast_expr_add(expr, pos.expr);
+	expr = ast_expr_sub(expr, neg.expr);
 
 	term_data.build = build;
 	term_data.ls = isl_aff_get_domain_local_space(aff);
@@ -1887,6 +1929,7 @@ static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 	int eq, __isl_take isl_aff *aff, __isl_keep isl_ast_build *build)
 {
 	isl_bool cst_is_pos;
+	struct isl_aff_expr pos, neg;
 	isl_ctx *ctx;
 	isl_ast_expr *expr_pos;
 	isl_ast_expr *expr_neg;
@@ -1894,10 +1937,12 @@ static __isl_give isl_ast_expr *isl_ast_expr_from_constraint_no_stride(
 	struct isl_ast_add_term_data data;
 
 	ctx = isl_aff_get_ctx(aff);
-	expr_pos = isl_ast_expr_alloc_int_si(ctx, 0);
-	expr_neg = isl_ast_expr_alloc_int_si(ctx, 0);
+	isl_aff_expr_init_expr(&pos, ctx);
+	isl_aff_expr_init_expr(&neg, ctx);
 
-	aff = extract_modulos(aff, &expr_pos, &expr_neg, build);
+	aff = extract_modulos(aff, &pos, &neg, build);
+	expr_pos = pos.expr;
+	expr_neg = neg.expr;
 
 	data.build = build;
 	data.ls = isl_aff_get_domain_local_space(aff);
