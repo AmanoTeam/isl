@@ -138,7 +138,10 @@ libisl_la_SOURCES = \
 	isl_hash_private.h \
 	isl_id_set.c \
 	isl_id_to_ast_expr.c \
+	isl_id_to_ast_expr_private.h \
 	isl_id_to_id.c \
+	isl_id_to_id_to_ast_expr.c \
+	isl_id_to_id_to_ast_expr.h \
 	isl_id_to_pw_aff.c \
 	isl_ilp.c \
 	isl_ilp_private.h \
@@ -161,6 +164,7 @@ libisl_la_SOURCES = \
 	isl_mat.c \
 	isl_mat_private.h \
 	isl_maybe_aff.h \
+	isl_maybe_id_to_ast_expr.h \
 	isl_morph.c \
 	isl_morph.h \
 	isl_id.c \
