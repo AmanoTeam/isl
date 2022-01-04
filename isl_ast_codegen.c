@@ -1325,15 +1325,10 @@ static __isl_give isl_ast_graft *refine_generic(
 static __isl_give isl_ast_node *create_for(__isl_keep isl_ast_build *build,
 	int degenerate)
 {
-	isl_size depth;
 	isl_id *id;
 	isl_ast_node *node;
 
-	depth = isl_ast_build_get_depth(build);
-	if (depth < 0)
-		return NULL;
-
-	id = isl_ast_build_get_iterator_id(build, depth);
+	id = isl_ast_build_get_current_iterator_id(build);
 	node = isl_ast_node_alloc_for(id);
 	if (degenerate)
 		node = isl_ast_node_for_mark_degenerate(node);

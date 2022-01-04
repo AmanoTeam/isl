@@ -244,6 +244,8 @@ isl_bool isl_ast_build_has_affine_value(__isl_keep isl_ast_build *build,
 int isl_ast_build_has_value(__isl_keep isl_ast_build *build);
 __isl_give isl_id *isl_ast_build_get_iterator_id(
 	__isl_keep isl_ast_build *build, int pos);
+__isl_give isl_id *isl_ast_build_get_current_iterator_id(
+	__isl_keep isl_ast_build *build);
 
 int isl_ast_build_has_schedule_node(__isl_keep isl_ast_build *build);
 __isl_give isl_schedule_node *isl_ast_build_get_schedule_node(

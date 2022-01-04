@@ -1279,6 +1279,20 @@ __isl_give isl_id *isl_ast_build_get_iterator_id(
 	return isl_id_list_get_id(build->iterators, pos);
 }
 
+/* Return the iterator attached to the internal schedule dimension
+ * corresponding to the current depth.
+ */
+__isl_give isl_id *isl_ast_build_get_current_iterator_id(
+	__isl_keep isl_ast_build *build)
+{
+	isl_size depth;
+
+	depth = isl_ast_build_get_depth(build);
+	if (depth < 0)
+		return NULL;
+	return isl_ast_build_get_iterator_id(build, depth);
+}
+
 /* Set the stride and offset of the current dimension to the given
  * value and expression.
  */
