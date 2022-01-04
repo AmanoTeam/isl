@@ -208,14 +208,10 @@ __isl_give isl_ast_expr *isl_ast_expr_dup(__isl_keep isl_ast_expr *expr)
 #include "isl_ref_cow_templ.c"
 #include "isl_ref_copy_templ.c"
 
-__isl_null isl_ast_expr *isl_ast_expr_free(__isl_take isl_ast_expr *expr)
+/* Free all memory allocated in "expr", but not "expr" itself.
+ */
+static void isl_ast_expr_clear(__isl_keep isl_ast_expr *expr)
 {
-	if (!expr)
-		return NULL;
-
-	if (--expr->ref > 0)
-		return NULL;
-
 	isl_ctx_deref(expr->ctx);
 
 	switch (expr->type) {
@@ -231,6 +227,19 @@ __isl_null isl_ast_expr *isl_ast_expr_free(__isl_take isl_ast_expr *expr)
 	case isl_ast_expr_error:
 		break;
 	}
+}
+
+/* Free "expr" and return NULL.
+ */
+__isl_null isl_ast_expr *isl_ast_expr_free(__isl_take isl_ast_expr *expr)
+{
+	if (!expr)
+		return NULL;
+
+	if (--expr->ref > 0)
+		return NULL;
+
+	isl_ast_expr_clear(expr);
 
 	free(expr);
 	return NULL;
