@@ -236,6 +236,45 @@ __isl_null isl_ast_expr *isl_ast_expr_free(__isl_take isl_ast_expr *expr)
 	return NULL;
 }
 
+/* Is "expr" a cast expression?
+ */
+static isl_bool is_cast(__isl_keep isl_ast_expr *expr)
+{
+	enum isl_ast_expr_type type;
+	enum isl_ast_expr_op_type op_type;
+
+	type = isl_ast_expr_get_type(expr);
+	if (type < 0)
+		return isl_bool_error;
+	if (type != isl_ast_expr_op)
+		return isl_bool_false;
+	op_type = isl_ast_expr_get_op_type(expr);
+	if (op_type < 0)
+		return isl_bool_error;
+	return isl_bool_ok(op_type == isl_ast_expr_op_cast);
+}
+
+/* If "expr" is a cast expression, then return the expression being cast.
+ * Otherwise, return "expr" itself.
+ */
+__isl_give isl_ast_expr *isl_ast_expr_drop_outer_cast(
+	__isl_take isl_ast_expr *expr)
+{
+	isl_bool cast;
+	isl_ast_expr *arg;
+
+	cast = is_cast(expr);
+	if (cast < 0)
+		return isl_ast_expr_free(expr);
+	if (!cast)
+		return expr;
+
+	arg = isl_ast_expr_op_get_arg(expr, 1);
+	isl_ast_expr_free(expr);
+
+	return arg;
+}
+
 isl_ctx *isl_ast_expr_get_ctx(__isl_keep isl_ast_expr *expr)
 {
 	return expr ? expr->ctx : NULL;
