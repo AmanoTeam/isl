@@ -296,14 +296,21 @@ enum isl_ast_expr_type isl_ast_expr_get_type(__isl_keep isl_ast_expr *expr)
 
 /* Return the integer value represented by "expr".
  */
-__isl_give isl_val *isl_ast_expr_int_get_val(__isl_keep isl_ast_expr *expr)
+__isl_keep isl_val *isl_ast_expr_int_peek_val(__isl_keep isl_ast_expr *expr)
 {
 	if (!expr)
 		return NULL;
 	if (expr->type != isl_ast_expr_int)
 		isl_die(isl_ast_expr_get_ctx(expr), isl_error_invalid,
 			"expression not an int", return NULL);
-	return isl_val_copy(expr->u.v);
+	return expr->u.v;
+}
+
+/* Return a copy of the integer value represented by "expr".
+ */
+__isl_give isl_val *isl_ast_expr_int_get_val(__isl_keep isl_ast_expr *expr)
+{
+	return isl_val_copy(isl_ast_expr_int_peek_val(expr));
 }
 
 /* This is an alternative name for the function above.
