@@ -12167,6 +12167,26 @@ C<isl_ast_expr_int_get_val>.
 
 Check if two C<isl_ast_expr>s are equal to each other.
 
+	#include <isl/ast_build.h>
+	isl_maybe_isl_id isl_ast_build_try_get_pw_aff_type(
+		__isl_keep isl_ast_build *build,
+		__isl_keep isl_pw_aff *pa);
+
+Try and determine a suitable type for evaluating C<pa>
+based on the type information specified by C<isl_ast_build_set_type_names>
+described in L</"Fine-grained Control over AST Generation">.
+In particular, return the first type that can hold all values
+attained by the piecewise affine function.
+The return value is a structure
+containing two elements, C<valid> and C<value>.
+If a suitable type can be found, then C<valid>
+is set to C<isl_bool_true> and C<value> contains a copy of
+the tuple identifier of the corresponding type description.
+Otherwise C<value> is C<NULL> and
+C<valid> may be C<isl_bool_error> or C<isl_bool_false> depending
+on whether some error has occurred or no suitable type was found.
+The latter will happen in particular if no type names have been specified.
+
 =head3 Manipulating and printing the AST
 
 AST nodes can be copied and freed using the following functions.

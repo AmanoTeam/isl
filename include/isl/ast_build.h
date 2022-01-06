@@ -6,6 +6,7 @@
 #include <isl/aff.h>
 #include <isl/ast.h>
 #include <isl/id_to_id.h>
+#include <isl/maybe_id.h>
 #include <isl/schedule.h>
 
 #if defined(__cplusplus)
@@ -82,6 +83,8 @@ __isl_give isl_ast_build *isl_ast_build_set_type_names(
 __isl_export
 __isl_give isl_ast_build *isl_ast_build_set_types(
 	__isl_take isl_ast_build *build, __isl_take isl_id_to_id *types);
+isl_maybe_isl_id isl_ast_build_try_get_pw_aff_type(
+	__isl_keep isl_ast_build *build, __isl_keep isl_pw_aff *pa);
 __isl_export
 __isl_give isl_ast_build *isl_ast_build_set_at_each_domain(
 	__isl_take isl_ast_build *build,

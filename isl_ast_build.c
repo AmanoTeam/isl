@@ -1558,6 +1558,28 @@ __isl_give isl_id *isl_ast_build_get_pw_aff_type(
 					pa);
 }
 
+/* Return the type needed to evaluate the piecewise affine expression "pa",
+ * if such a type can be found.
+ */
+isl_maybe_isl_id isl_ast_build_try_get_pw_aff_type(
+	__isl_keep isl_ast_build *build, __isl_keep isl_pw_aff *pa)
+{
+	isl_maybe_isl_id res;
+
+	res.value = isl_ast_build_get_pw_aff_type(build, pa);
+	if (!res.value) {
+		res.valid = isl_bool_error;
+		return res;
+	}
+	if (res.value == isl_ast_build_peek_no_type(build)) {
+		res.value = isl_id_free(res.value);
+		res.valid = isl_bool_false;
+		return res;
+	}
+	res.valid = isl_bool_true;
+	return res;
+}
+
 /* Replace the types of parameters known to "build"
  * by those specified by "types".
  */
