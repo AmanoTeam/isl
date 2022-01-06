@@ -22,6 +22,8 @@
 #include <stdlib.h>
 #include <isl/ast.h>
 #include <isl/ast_build.h>
+#include <isl/id.h>
+#include <isl/maybe_id.h>
 #include <isl/options.h>
 #include <isl/space.h>
 #include <isl/set.h>
@@ -46,6 +48,67 @@ ISL_ARGS_END
 
 ISL_ARG_DEF(cg_options, struct options, options_args)
 ISL_ARG_CTX_DEF(cg_options, struct options, options_args)
+
+/* Try and determine suitable types for the parameters in "context"
+ * using the type information in "build".
+ * Return a mapping between parameter identifiers and the corresponding types.
+ *
+ * In particular, for each parameter in "context",
+ * construct an affine expression equal to the parameter and
+ * determine a suitable type for the expression.
+ * If such a type can be found, then record it in the return value.
+ */
+static __isl_give isl_id_to_id *parameter_types(__isl_keep isl_ast_build *build,
+	__isl_keep isl_set *context)
+{
+	int i;
+	isl_size n;
+	isl_ctx *ctx;
+	isl_id_to_id *types;
+
+	n = isl_set_dim(context, isl_dim_param);
+	if (n < 0)
+		return NULL;
+	ctx = isl_set_get_ctx(context);
+	types = isl_id_to_id_alloc(ctx, n);
+	for (i = 0; i < n; ++ i) {
+		isl_id *id;
+		isl_set *dom;
+		isl_pw_aff *param;
+		isl_maybe_isl_id type;
+
+		id = isl_set_get_dim_id(context, isl_dim_param, i);
+		dom = isl_set_copy(context);
+		param = isl_set_param_pw_aff_on_domain_id(dom, isl_id_copy(id));
+		type = isl_ast_build_try_get_pw_aff_type(build, param);
+		isl_pw_aff_free(param);
+		if (type.valid < 0) {
+			types = isl_id_to_id_free(types);
+		} else if (type.valid) {
+			types = isl_id_to_id_set(types, isl_id_copy(id),
+						isl_id_copy(type.value));
+		}
+		isl_id_free(id);
+		isl_id_free(type.value);
+	}
+
+	return types;
+}
+
+/* Set the types of the parameters in "context" to suitable types, if possible.
+ */
+static __isl_give isl_ast_build *set_type_information(
+	__isl_take isl_ast_build *build, __isl_take isl_set *context,
+	struct options *options)
+{
+	isl_id_to_id *types;
+
+	types = parameter_types(build, context);
+	isl_set_free(context);
+	build = isl_ast_build_set_types(build, types);
+
+	return build;
+}
 
 /* Return a universal, 1-dimensional set with the given name.
  */
@@ -127,7 +190,8 @@ static __isl_give isl_ast_node *construct_ast_from_union_map(
 	context = isl_stream_read_set(s);
 	options_map = isl_stream_read_union_map(s);
 
-	build = isl_ast_build_from_context(context);
+	build = isl_ast_build_from_context(isl_set_copy(context));
+	build = set_type_information(build, context, options);
 	build = set_options(build, options_map, options, schedule);
 	tree = isl_ast_build_node_from_schedule_map(build, schedule);
 	isl_ast_build_free(build);
@@ -175,6 +239,42 @@ static __isl_give isl_schedule *schedule_set_options(
 	return schedule;
 }
 
+/* Return the context specified by the context node of "schedule".
+ * If no context is specified, then return a universe parameter set.
+ *
+ * If the schedule contains a context, then it appears as the child
+ * of the root node.
+ */
+static __isl_give isl_set *extract_context(__isl_keep isl_schedule *schedule)
+{
+	isl_ctx *ctx;
+	isl_schedule_node *node;
+	isl_bool ok;
+	isl_set *context;
+
+	node = isl_schedule_get_root(schedule);
+	ok = isl_schedule_node_has_children(node);
+	if (ok >= 0 && ok) {
+		enum isl_schedule_node_type type;
+
+		node = isl_schedule_node_child(node, 0);
+		type = isl_schedule_node_get_type(node);
+		if (type < 0) {
+			ok = isl_bool_error;
+		} else if (type == isl_schedule_node_context) {
+			context = isl_schedule_node_context_get_context(node);
+			isl_schedule_node_free(node);
+			return isl_set_params(context);
+		}
+	}
+	isl_schedule_node_free(node);
+	if (ok < 0)
+		return NULL;
+
+	ctx = isl_schedule_get_ctx(schedule);
+	return isl_set_universe(isl_space_unit(ctx));
+}
+
 /* Construct an AST in case the schedule is specified by a schedule tree.
  */
 static __isl_give isl_ast_node *construct_ast_from_schedule(
@@ -182,11 +282,14 @@ static __isl_give isl_ast_node *construct_ast_from_schedule(
 {
 	isl_ast_build *build;
 	isl_ast_node *tree;
+	isl_set *context;
 	struct options *options;
 
 	options = isl_ctx_peek_cg_options(isl_schedule_get_ctx(schedule));
 
 	build = isl_ast_build_alloc(isl_schedule_get_ctx(schedule));
+	context = extract_context(schedule);
+	build = set_type_information(build, context, options);
 	schedule = schedule_set_options(schedule, options);
 	tree = isl_ast_build_node_from_schedule(build, schedule);
 	isl_ast_build_free(build);
