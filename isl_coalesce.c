@@ -2420,6 +2420,20 @@ static void set_eq_status_in(struct isl_coalesce_info *info,
 	info->eq = eq_status_in(info->bmap, tab);
 }
 
+/* Set info->ineq to the positions of the inequalities of "bmap_i"
+ * (also represented by "tab_i", if not NULL)
+ * with respect to the basic map represented by "tab_j".
+ * If info->ineq has already been computed, then do not compute it again.
+ */
+static void set_bmap_ineq_status_in(struct isl_coalesce_info *info,
+	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_i,
+	struct isl_tab *tab_j)
+{
+	if (info->ineq)
+		return;
+	info->ineq = ineq_status_in(bmap_i, tab_i, tab_j);
+}
+
 /* Set info->ineq to the positions of the inequalities of info->bmap
  * with respect to the basic map represented by "tab".
  * If info->ineq has already been computed, then do not compute it again.
@@ -2427,9 +2441,7 @@ static void set_eq_status_in(struct isl_coalesce_info *info,
 static void set_ineq_status_in(struct isl_coalesce_info *info,
 	struct isl_tab *tab)
 {
-	if (info->ineq)
-		return;
-	info->ineq = ineq_status_in(info->bmap, info->tab, tab);
+	return set_bmap_ineq_status_in(info, info->bmap, info->tab, tab);
 }
 
 /* Free the memory allocated by the "eq" and "ineq" fields of "info".
