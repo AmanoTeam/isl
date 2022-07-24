@@ -2190,23 +2190,23 @@ static enum isl_change check_wrap(int i, int j, struct isl_coalesce_info *info)
 	return change;
 }
 
-/* Check if all inequality constraints of "i" that cut "j" cease
+/* Check if all inequality constraints of "info_i" that cut "info_j" cease
  * to be cut constraints if they are relaxed by one.
  * If so, collect the cut constraints in "list".
  * The caller is responsible for allocating "list".
  */
-static isl_bool all_cut_by_one(int i, int j, struct isl_coalesce_info *info,
-	int *list)
+static isl_bool all_cut_by_one(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, int *list)
 {
 	int l, n;
 
 	n = 0;
-	for (l = 0; l < info[i].bmap->n_ineq; ++l) {
+	for (l = 0; l < info_i->bmap->n_ineq; ++l) {
 		enum isl_ineq_type type;
 
-		if (info[i].ineq[l] != STATUS_CUT)
+		if (info_i->ineq[l] != STATUS_CUT)
 			continue;
-		type = type_of_relaxed(info[j].tab, info[i].bmap->ineq[l]);
+		type = type_of_relaxed(info_j->tab, info_i->bmap->ineq[l]);
 		if (type == isl_ineq_error)
 			return isl_bool_error;
 		if (type != isl_ineq_redundant)
@@ -2253,7 +2253,7 @@ static enum isl_change check_single_adj_eq(int i, int j,
 		if (!relax)
 			return isl_change_error;
 		relax[0] = k;
-		try_relax = all_cut_by_one(i, j, info, relax + 1);
+		try_relax = all_cut_by_one(&info[i], &info[j], relax + 1);
 		if (try_relax < 0)
 			change = isl_change_error;
 	} else {
