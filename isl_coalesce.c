@@ -2338,7 +2338,8 @@ static enum isl_change check_ineq_adj_eq(int i, int j,
 }
 
 /* The two basic maps lie on adjacent hyperplanes.  In particular,
- * basic map "i" has an equality that lies parallel to basic map "j".
+ * the basic map of "info_i" has an equality that lies parallel
+ * to the basic map of "info_j".
  * Check if we can wrap the facets around the parallel hyperplanes
  * to include the other set.
  *
@@ -2349,14 +2350,15 @@ static enum isl_change check_ineq_adj_eq(int i, int j,
  *	 \\		=>	 \\
  *	  \			  \|
  *
- * If there is more than one equality of "i" adjacent to an equality of "j",
+ * If there is more than one equality of "info_i" adjacent to
+ * an equality of "info_j",
  * then the result will satisfy one or more equalities that are a linear
  * combination of these equalities.  These will be encoded as pairs
  * of inequalities in the wrapping constraints and need to be made
  * explicit.
  */
-static enum isl_change check_eq_adj_eq(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int k;
 	enum isl_change change = isl_change_none;
@@ -2367,37 +2369,37 @@ static enum isl_change check_eq_adj_eq(int i, int j,
 	struct isl_set *set_i = NULL;
 	struct isl_set *set_j = NULL;
 	struct isl_vec *bound = NULL;
-	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 
 	if (total < 0)
 		return isl_change_error;
-	if (count_eq(&info[i], STATUS_ADJ_EQ) != 1)
+	if (count_eq(info_i, STATUS_ADJ_EQ) != 1)
 		detect_equalities = 1;
 
-	k = find_eq(&info[i], STATUS_ADJ_EQ);
+	k = find_eq(info_i, STATUS_ADJ_EQ);
 
-	set_i = set_from_updated_bmap(&info[i]);
-	set_j = set_from_updated_bmap(&info[j]);
-	ctx = isl_basic_map_get_ctx(info[i].bmap);
-	mat = isl_mat_alloc(ctx, 2 * (info[i].bmap->n_eq + info[j].bmap->n_eq) +
-				    info[i].bmap->n_ineq + info[j].bmap->n_ineq,
+	set_i = set_from_updated_bmap(info_i);
+	set_j = set_from_updated_bmap(info_j);
+	ctx = isl_basic_map_get_ctx(info_i->bmap);
+	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
+				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
+	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
 		goto error;
 
 	if (k % 2 == 0)
-		isl_seq_neg(bound->el, info[i].bmap->eq[k / 2], 1 + total);
+		isl_seq_neg(bound->el, info_i->bmap->eq[k / 2], 1 + total);
 	else
-		isl_seq_cpy(bound->el, info[i].bmap->eq[k / 2], 1 + total);
+		isl_seq_cpy(bound->el, info_i->bmap->eq[k / 2], 1 + total);
 	isl_int_add_ui(bound->el[0], bound->el[0], 1);
 
 	isl_seq_cpy(wraps.mat->row[0], bound->el, 1 + total);
 	wraps.mat->n_row = 1;
 
-	if (add_wraps(&wraps, &info[j], bound->el, set_i) < 0)
+	if (add_wraps(&wraps, info_j, bound->el, set_i) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
@@ -2408,12 +2410,12 @@ static enum isl_change check_eq_adj_eq(int i, int j,
 	isl_seq_cpy(wraps.mat->row[wraps.mat->n_row], bound->el, 1 + total);
 	wraps.mat->n_row++;
 
-	if (add_wraps(&wraps, &info[i], bound->el, set_j) < 0)
+	if (add_wraps(&wraps, info_i, bound->el, set_j) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
 
-	change = fuse(&info[i], &info[j], wraps.mat, detect_equalities, 0);
+	change = fuse(info_i, info_j, wraps.mat, detect_equalities, 0);
 
 	if (0) {
 error:		change = isl_change_error;
@@ -2637,9 +2639,9 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		drop(&info[i]);
 		change = isl_change_drop_first;
 	} else if (any_eq(&info[i], STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(i, j, info);
+		change = check_eq_adj_eq(&info[i], &info[j]);
 	} else if (any_eq(&info[j], STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(j, i, info);
+		change = check_eq_adj_eq(&info[j], &info[i]);
 	} else if (any_eq(&info[i], STATUS_ADJ_INEQ) ||
 		   any_eq(&info[j], STATUS_ADJ_INEQ)) {
 		change = check_adj_eq(i, j, info);
