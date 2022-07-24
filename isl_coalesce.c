@@ -637,16 +637,18 @@ error:
 	return isl_change_error;
 }
 
-/* Given a pair of basic maps i and j such that all constraints are either
+/* Given a pair of basic maps corresponding to "info_i" and "info_j"
+ * such that all constraints are either
  * "valid" or "cut", check if the facets corresponding to the "cut"
- * constraints of i lie entirely within basic map j.
+ * constraints of "info_i" lie entirely within the basic map of "info_j".
  * If so, replace the pair by the basic map consisting of the valid
  * constraints in both basic maps.
- * Checking whether the facet lies entirely within basic map j
- * is performed by checking whether the constraints of basic map j
+ * Checking whether the facet lies entirely within the basic map of "info_j"
+ * is performed by checking whether the constraints of the basic map of "info_j"
  * are valid for the facet.  These tests are performed on a rational
  * tableau to avoid the theoretical possibility that a constraint
- * that was considered to be a cut constraint for the entire basic map i
+ * that was considered to be a cut constraint for the entire basic map
+ * of "info_i"
  * happens to be considered to be a valid constraint for the facet,
  * even though it cuts off the same rational points.
  *
@@ -666,44 +668,44 @@ error:
  * In case F is a facet of A rather than B, then we can apply the
  * above reasoning to find a facet of B separating x from A \cup B first.
  */
-static enum isl_change check_facets(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_facets(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int k, l;
 	struct isl_tab_undo *snap, *snap2;
 
-	snap = isl_tab_snap(info[i].tab);
-	if (isl_tab_mark_rational(info[i].tab) < 0)
+	snap = isl_tab_snap(info_i->tab);
+	if (isl_tab_mark_rational(info_i->tab) < 0)
 		return isl_change_error;
-	snap2 = isl_tab_snap(info[i].tab);
+	snap2 = isl_tab_snap(info_i->tab);
 
-	for (k = 0; k < info[i].bmap->n_ineq; ++k) {
-		if (info[i].ineq[k] != STATUS_CUT)
+	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
+		if (info_i->ineq[k] != STATUS_CUT)
 			continue;
-		if (isl_tab_ineq_select_facet(info[i].tab, k) < 0)
+		if (isl_tab_ineq_select_facet(info_i->tab, k) < 0)
 			return isl_change_error;
-		for (l = 0; l < info[j].bmap->n_ineq; ++l) {
+		for (l = 0; l < info_j->bmap->n_ineq; ++l) {
 			int stat;
-			if (info[j].ineq[l] != STATUS_CUT)
+			if (info_j->ineq[l] != STATUS_CUT)
 				continue;
-			stat = status_in(info[j].bmap->ineq[l], info[i].tab);
+			stat = status_in(info_j->bmap->ineq[l], info_i->tab);
 			if (stat < 0)
 				return isl_change_error;
 			if (stat != STATUS_VALID)
 				break;
 		}
-		if (isl_tab_rollback(info[i].tab, snap2) < 0)
+		if (isl_tab_rollback(info_i->tab, snap2) < 0)
 			return isl_change_error;
-		if (l < info[j].bmap->n_ineq)
+		if (l < info_j->bmap->n_ineq)
 			break;
 	}
 
-	if (k < info[i].bmap->n_ineq) {
-		if (isl_tab_rollback(info[i].tab, snap) < 0)
+	if (k < info_i->bmap->n_ineq) {
+		if (isl_tab_rollback(info_i->tab, snap) < 0)
 			return isl_change_error;
 		return isl_change_none;
 	}
-	return fuse(&info[i], &info[j], NULL, 0, 0);
+	return fuse(info_i, info_j, NULL, 0, 0);
 }
 
 /* Check if info->bmap contains the basic map represented
@@ -2671,7 +2673,7 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 	} else {
 		if (!any_eq(&info[i], STATUS_CUT) &&
 		    !any_eq(&info[j], STATUS_CUT))
-			change = check_facets(i, j, info);
+			change = check_facets(&info[i], &info[j]);
 		if (change == isl_change_none)
 			change = check_wrap(i, j, info);
 	}
