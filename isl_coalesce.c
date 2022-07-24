@@ -2587,15 +2587,11 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 	set_ineq_status_in(&info[i], info[j].tab);
 	if (info[i].bmap->n_ineq && !info[i].ineq)
 		goto error;
-	if (any_ineq(&info[i], STATUS_ERROR))
-		goto error;
 	if (any_ineq(&info[i], STATUS_SEPARATE))
 		goto done;
 
 	set_ineq_status_in(&info[j], info[i].tab);
 	if (info[j].bmap->n_ineq && !info[j].ineq)
-		goto error;
-	if (any_ineq(&info[j], STATUS_ERROR))
 		goto error;
 	if (any_ineq(&info[j], STATUS_SEPARATE))
 		goto done;
