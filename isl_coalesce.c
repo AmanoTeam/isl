@@ -2419,6 +2419,18 @@ static void init_status(struct isl_coalesce_info *info)
 	info->eq = info->ineq = NULL;
 }
 
+/* Set info->eq to the positions of the equality constraints of "bmap"
+ * with respect to the basic map represented by "tab".
+ * If info->eq has already been computed, then do not compute it again.
+ */
+static void set_bmap_eq_status_in(struct isl_coalesce_info *info,
+	__isl_keep isl_basic_map *bmap, struct isl_tab *tab)
+{
+	if (info->eq)
+		return;
+	info->eq = eq_status_in(bmap, tab);
+}
+
 /* Set info->eq to the positions of the equalities of info->bmap
  * with respect to the basic map represented by "tab".
  * If info->eq has already been computed, then do not compute it again.
@@ -2426,9 +2438,7 @@ static void init_status(struct isl_coalesce_info *info)
 static void set_eq_status_in(struct isl_coalesce_info *info,
 	struct isl_tab *tab)
 {
-	if (info->eq)
-		return;
-	info->eq = eq_status_in(info->bmap, tab);
+	set_bmap_eq_status_in(info, info->bmap, tab);
 }
 
 /* Set info->ineq to the positions of the inequalities of info->bmap
