@@ -517,10 +517,12 @@ static isl_bool number_of_constraints_increases(
 	return isl_bool_ok(n_new > n_old);
 }
 
-/* Replace the pair of basic maps i and j by the basic map bounded
+/* Replace the pair of basic maps of "info_i" and "info_j" by
+ * the basic map bounded
  * by the valid constraints in both basic maps and the constraints
  * in extra (if not NULL).
- * Place the fused basic map in the position that is the smallest of i and j.
+ * Place the fused basic map in the position that is the smallest
+ * of "info_i" and "info_j".
  *
  * If "detect_equalities" is set, then look for equalities encoded
  * as pairs of inequalities.
@@ -543,42 +545,44 @@ static isl_bool number_of_constraints_increases(
  * to improve the detection of adjacent constraints
  * with respect to other basic maps.
  */
-static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
+static enum isl_change fuse(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j,
 	__isl_keep isl_mat *extra, int detect_equalities, int check_number)
 {
 	int k, l;
 	struct isl_basic_map *fused = NULL;
 	struct isl_tab *fused_tab = NULL;
 	isl_bool skip = isl_bool_false;
-	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	unsigned extra_rows = extra ? extra->n_row : 0;
 	unsigned n_eq, n_ineq;
 	int simplify = 0;
 
 	if (total < 0)
 		return isl_change_error;
-	if (j < i)
-		return fuse(j, i, info, extra, detect_equalities, check_number);
+	if (info_j < info_i)
+		return fuse(info_j, info_i, extra, detect_equalities,
+				check_number);
 
-	n_eq = info[i].bmap->n_eq + info[j].bmap->n_eq;
-	n_ineq = info[i].bmap->n_ineq + info[j].bmap->n_ineq;
-	fused = isl_basic_map_alloc_space(isl_space_copy(info[i].bmap->dim),
-		    info[i].bmap->n_div, n_eq, n_eq + n_ineq + extra_rows);
-	fused = add_valid_constraints(fused, &info[i], 1 + total);
-	fused = add_valid_constraints(fused, &info[j], 1 + total);
+	n_eq = info_i->bmap->n_eq + info_j->bmap->n_eq;
+	n_ineq = info_i->bmap->n_ineq + info_j->bmap->n_ineq;
+	fused = isl_basic_map_alloc_space(isl_space_copy(info_i->bmap->dim),
+		    info_i->bmap->n_div, n_eq, n_eq + n_ineq + extra_rows);
+	fused = add_valid_constraints(fused, info_i, 1 + total);
+	fused = add_valid_constraints(fused, info_j, 1 + total);
 	if (!fused)
 		goto error;
-	if (ISL_F_ISSET(info[i].bmap, ISL_BASIC_MAP_RATIONAL) &&
-	    ISL_F_ISSET(info[j].bmap, ISL_BASIC_MAP_RATIONAL))
+	if (ISL_F_ISSET(info_i->bmap, ISL_BASIC_MAP_RATIONAL) &&
+	    ISL_F_ISSET(info_j->bmap, ISL_BASIC_MAP_RATIONAL))
 		ISL_F_SET(fused, ISL_BASIC_MAP_RATIONAL);
 
-	for (k = 0; k < info[i].bmap->n_div; ++k) {
+	for (k = 0; k < info_i->bmap->n_div; ++k) {
 		int l = isl_basic_map_alloc_div(fused);
 		if (l < 0)
 			goto error;
-		if (isl_seq_eq(info[i].bmap->div[k], info[j].bmap->div[k],
+		if (isl_seq_eq(info_i->bmap->div[k], info_j->bmap->div[k],
 				1 + 1 + total)) {
-			isl_seq_cpy(fused->div[l], info[i].bmap->div[k],
+			isl_seq_cpy(fused->div[l], info_i->bmap->div[k],
 				1 + 1 + total);
 		} else {
 			isl_int_set_si(fused->div[l][0], 0);
@@ -596,9 +600,9 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 	if (detect_equalities)
 		fused = isl_basic_map_detect_inequality_pairs(fused, NULL);
 	fused = isl_basic_map_gauss(fused, NULL);
-	if (simplify || info[j].simplify) {
+	if (simplify || info_j->simplify) {
 		fused = isl_basic_map_simplify(fused);
-		info[i].simplify = 0;
+		info_i->simplify = 0;
 	} else if (extra_rows > 0) {
 		fused = isl_basic_map_eliminate_pure_unit_divs(fused);
 	}
@@ -610,7 +614,7 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 		goto error;
 
 	if (check_number)
-		skip = number_of_constraints_increases(&info[i], &info[j],
+		skip = number_of_constraints_increases(info_i, info_j,
 							fused, fused_tab);
 	if (skip < 0)
 		goto error;
@@ -620,11 +624,11 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 		return isl_change_none;
 	}
 
-	clear(&info[i]);
-	info[i].bmap = fused;
-	info[i].tab = fused_tab;
-	info[i].modified = 1;
-	drop(&info[j]);
+	clear(info_i);
+	info_i->bmap = fused;
+	info_i->tab = fused_tab;
+	info_i->modified = 1;
+	drop(info_j);
 
 	return isl_change_fuse;
 error:
@@ -699,7 +703,7 @@ static enum isl_change check_facets(int i, int j,
 			return isl_change_error;
 		return isl_change_none;
 	}
-	return fuse(i, j, info, NULL, 0, 0);
+	return fuse(&info[i], &info[j], NULL, 0, 0);
 }
 
 /* Check if info->bmap contains the basic map represented
@@ -848,7 +852,7 @@ static enum isl_change is_adj_ineq_extension_with_wraps(int i, int j, int k,
 	if (super < 0)
 		return isl_change_error;
 	if (super)
-		return fuse(i, j, info, extra, 0, 0);
+		return fuse(&info[i], &info[j], extra, 0, 0);
 
 	if (isl_tab_rollback(info[i].tab, snap) < 0)
 		return isl_change_error;
@@ -1777,7 +1781,7 @@ static enum isl_change check_adj_ineq(int i, int j,
 	cut_j = any_eq(&info[j], STATUS_CUT) || any_ineq(&info[j], STATUS_CUT);
 
 	if (!cut_i && !cut_j && count_i == 1 && count_j == 1)
-		return fuse(i, j, info, NULL, 0, 0);
+		return fuse(&info[i], &info[j], NULL, 0, 0);
 
 	if (count_i == 1 && !cut_i)
 		return is_adj_ineq_extension(i, j, info);
@@ -1855,7 +1859,7 @@ static enum isl_change can_wrap_in_facet(int i, int j, int k,
 			goto unbounded;
 	}
 
-	change = fuse(i, j, info, wraps.mat, 0, 0);
+	change = fuse(&info[i], &info[j], wraps.mat, 0, 0);
 
 unbounded:
 	wraps_free(&wraps);
@@ -1979,7 +1983,7 @@ static enum isl_change try_wrap_in_facets(int i, int j,
 			return isl_change_none;
 	}
 
-	return fuse(i, j, info, wraps->mat, 0, 1);
+	return fuse(&info[i], &info[j], wraps->mat, 0, 1);
 }
 
 /* Given a pair of basic maps i and j such that j sticks out
@@ -2405,7 +2409,7 @@ static enum isl_change check_eq_adj_eq(int i, int j,
 	if (wraps.failed)
 		goto unbounded;
 
-	change = fuse(i, j, info, wraps.mat, detect_equalities, 0);
+	change = fuse(&info[i], &info[j], wraps.mat, detect_equalities, 0);
 
 	if (0) {
 error:		change = isl_change_error;
