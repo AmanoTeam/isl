@@ -1670,23 +1670,24 @@ static isl_stat add_valid_wraps_around_facet(struct isl_wraps *wraps,
 	return add_selected_wraps_around_facet(wraps, info, k, bound, set, 1);
 }
 
-/* Basic map "i" has an inequality (say "k") that is adjacent
- * to some inequality of basic map "j".  All the other inequalities
- * are valid for "j".
- * Check if basic map "j" forms an extension of basic map "i".
+/* The basic map of "info_i" has an inequality (say "k") that is adjacent
+ * to some inequality of the basic map of "info_j".  All the other inequalities
+ * are valid for the basic map of "info_j".
+ * Check if the basic map of "info_j" forms an extension of that of "info_i".
  *
  * Note that this function is only called if some of the equalities or
- * inequalities of basic map "j" do cut basic map "i".  The function is
+ * inequalities of the basic map of "info_j" do cut that of "info_i".
+ * The function is
  * correct even if there are no such cut constraints, but in that case
  * the additional checks performed by this function are overkill.
  *
- * First try and wrap the ridges of "k" around "j".
- * Note that those ridges are already valid for "j",
- * but the wrapped versions may wrap "j" more tightly,
- * increasing the chances of "j" being detected as an extension of "i"
+ * First try and wrap the ridges of "k" around "info_j".
+ * Note that those ridges are already valid for "info_j",
+ * but the wrapped versions may wrap "info_j" more tightly,
+ * increasing the chances of "info_j" being detected as an extension of "info_i"
  */
-static enum isl_change is_adj_ineq_extension(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change is_adj_ineq_extension(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int k;
 	enum isl_change change;
@@ -1699,32 +1700,31 @@ static enum isl_change is_adj_ineq_extension(int i, int j,
 	isl_set *set_j;
 	isl_stat r;
 
-	k = find_ineq(&info[i], STATUS_ADJ_INEQ);
+	k = find_ineq(info_i, STATUS_ADJ_INEQ);
 	if (k < 0)
-		isl_die(isl_basic_map_get_ctx(info[i].bmap), isl_error_internal,
-			"info[i].ineq should have exactly one STATUS_ADJ_INEQ",
+		isl_die(isl_basic_map_get_ctx(info_i->bmap), isl_error_internal,
+			"info_i->ineq should have exactly one STATUS_ADJ_INEQ",
 			return isl_change_error);
 
-	total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
-	n_eq_i = isl_basic_map_n_equality(info[i].bmap);
-	n_ineq_i = isl_basic_map_n_inequality(info[i].bmap);
+	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
+	n_eq_i = isl_basic_map_n_equality(info_i->bmap);
+	n_ineq_i = isl_basic_map_n_inequality(info_i->bmap);
 	if (total < 0 || n_eq_i < 0 || n_ineq_i < 0)
 		return isl_change_error;
 
-	set_j = set_from_updated_bmap(&info[j]);
-	ctx = isl_basic_map_get_ctx(info[i].bmap);
+	set_j = set_from_updated_bmap(info_j);
+	ctx = isl_basic_map_get_ctx(info_i->bmap);
 	bound = isl_vec_alloc(ctx, 1 + total);
 	mat = isl_mat_alloc(ctx, 2 * n_eq_i + n_ineq_i, 1 + total);
-	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
+	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
 		goto error;
 	if (!bound || !set_j)
 		goto error;
-	r = add_valid_wraps_around_facet(&wraps, &info[i], k, bound->el, set_j);
+	r = add_valid_wraps_around_facet(&wraps, info_i, k, bound->el, set_j);
 	if (r < 0)
 		goto error;
 
-	change = is_adj_ineq_extension_with_wraps(&info[i], &info[j], k,
-								wraps.mat);
+	change = is_adj_ineq_extension_with_wraps(info_i, info_j, k, wraps.mat);
 
 	wraps_free(&wraps);
 	isl_vec_free(bound);
@@ -1788,10 +1788,10 @@ static enum isl_change check_adj_ineq(int i, int j,
 		return fuse(&info[i], &info[j], NULL, 0, 0);
 
 	if (count_i == 1 && !cut_i)
-		return is_adj_ineq_extension(i, j, info);
+		return is_adj_ineq_extension(&info[i], &info[j]);
 
 	if (count_j == 1 && !cut_j)
-		return is_adj_ineq_extension(j, i, info);
+		return is_adj_ineq_extension(&info[j], &info[i]);
 
 	return isl_change_none;
 }
@@ -2510,7 +2510,7 @@ static enum isl_change separating_equality(int i, int j,
 
 	if (all(info[j].eq, 2 * info[j].bmap->n_eq, STATUS_VALID) &&
 	    all_ineq_valid_or_single_adj_ineq(&info[j]))
-		change = is_adj_ineq_extension(j, i, info);
+		change = is_adj_ineq_extension(&info[j], &info[i]);
 
 	clear_status(&info[i]);
 	clear_status(&info[j]);
