@@ -2057,19 +2057,21 @@ static enum isl_ineq_type type_of_relaxed(struct isl_tab *tab, isl_int *ineq)
 	return type;
 }
 
-/* Given two basic maps i and j,
- * check if relaxing all the cut constraints of i by one turns
- * them into valid constraint for j and check if we can wrap in
+/* Given two basic maps associated to "info_i" and "info_j",
+ * check if relaxing all the cut constraints of "info_i" by one turns
+ * them into valid constraint for "info_j" and check if we can wrap in
  * the bits that are sticking out.
  * If so, replace the pair by their union.
  *
- * We first check if all relaxed cut inequalities of i are valid for j
+ * We first check if all relaxed cut inequalities of "info_i" are valid
+ * for "info_j"
  * and then try to wrap in the intersections of the relaxed cut inequalities
- * with j.
+ * with "info_j".
  *
- * During this wrapping, we consider the points of j that lie at a distance
- * of exactly 1 from i.  In particular, we ignore the points that lie in
- * between this lower-dimensional space and the basic map i.
+ * During this wrapping, we consider the points of "info_j" that lie
+ * at a distance
+ * of exactly 1 from "info_i".  In particular, we ignore the points that lie in
+ * between this lower-dimensional space and the basic map of "info_i".
  * We can therefore only apply this to integer maps.
  *        ____			  _____
  *       / ___|_		 /     \
@@ -2116,39 +2118,39 @@ static enum isl_ineq_type type_of_relaxed(struct isl_tab *tab, isl_int *ineq)
  *	|
  *	 \______________________________________________________________________
  */
-static enum isl_change can_wrap_in_set(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int k, l;
 	int n;
 	isl_size total;
 
-	if (ISL_F_ISSET(info[i].bmap, ISL_BASIC_MAP_RATIONAL) ||
-	    ISL_F_ISSET(info[j].bmap, ISL_BASIC_MAP_RATIONAL))
+	if (ISL_F_ISSET(info_i->bmap, ISL_BASIC_MAP_RATIONAL) ||
+	    ISL_F_ISSET(info_j->bmap, ISL_BASIC_MAP_RATIONAL))
 		return isl_change_none;
 
-	n = count_eq(&info[i], STATUS_CUT) + count_ineq(&info[i], STATUS_CUT);
+	n = count_eq(info_i, STATUS_CUT) + count_ineq(info_i, STATUS_CUT);
 	if (n == 0)
 		return isl_change_none;
 
-	total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	if (total < 0)
 		return isl_change_error;
-	for (k = 0; k < info[i].bmap->n_eq; ++k) {
+	for (k = 0; k < info_i->bmap->n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			enum isl_ineq_type type;
 
-			if (info[i].eq[2 * k + l] != STATUS_CUT)
+			if (info_i->eq[2 * k + l] != STATUS_CUT)
 				continue;
 
 			if (l == 0)
-				isl_seq_neg(info[i].bmap->eq[k],
-					    info[i].bmap->eq[k], 1 + total);
-			type = type_of_relaxed(info[j].tab,
-					    info[i].bmap->eq[k]);
+				isl_seq_neg(info_i->bmap->eq[k],
+					    info_i->bmap->eq[k], 1 + total);
+			type = type_of_relaxed(info_j->tab,
+					    info_i->bmap->eq[k]);
 			if (l == 0)
-				isl_seq_neg(info[i].bmap->eq[k],
-					    info[i].bmap->eq[k], 1 + total);
+				isl_seq_neg(info_i->bmap->eq[k],
+					    info_i->bmap->eq[k], 1 + total);
 			if (type == isl_ineq_error)
 				return isl_change_error;
 			if (type != isl_ineq_redundant)
@@ -2156,20 +2158,20 @@ static enum isl_change can_wrap_in_set(int i, int j,
 		}
 	}
 
-	for (k = 0; k < info[i].bmap->n_ineq; ++k) {
+	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
 		enum isl_ineq_type type;
 
-		if (info[i].ineq[k] != STATUS_CUT)
+		if (info_i->ineq[k] != STATUS_CUT)
 			continue;
 
-		type = type_of_relaxed(info[j].tab, info[i].bmap->ineq[k]);
+		type = type_of_relaxed(info_j->tab, info_i->bmap->ineq[k]);
 		if (type == isl_ineq_error)
 			return isl_change_error;
 		if (type != isl_ineq_redundant)
 			return isl_change_none;
 	}
 
-	return wrap_in_facets(&info[i], &info[j], n);
+	return wrap_in_facets(info_i, info_j, n);
 }
 
 /* Check if either i or j has only cut constraints that can
@@ -2180,11 +2182,11 @@ static enum isl_change check_wrap(int i, int j, struct isl_coalesce_info *info)
 {
 	enum isl_change change = isl_change_none;
 
-	change = can_wrap_in_set(i, j, info);
+	change = can_wrap_in_set(&info[i], &info[j]);
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_set(j, i, info);
+	change = can_wrap_in_set(&info[j], &info[i]);
 	return change;
 }
 
@@ -2295,7 +2297,7 @@ static enum isl_change check_adj_eq(int i, int j,
 
 	if (count_ineq(&info[i], STATUS_ADJ_EQ) != 1) {
 		if (all_valid_or_cut(&info[i]))
-			return can_wrap_in_set(i, j, info);
+			return can_wrap_in_set(&info[i], &info[j]);
 		return isl_change_none;
 	}
 	if (any_eq(&info[i], STATUS_CUT))
