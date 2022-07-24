@@ -3426,7 +3426,7 @@ static enum isl_change coalesce_with_expanded_divs(
 		goto error;
 
 	info_local.bmap = bmap;
-	info_i->eq = eq_status_in(bmap, info[j].tab);
+	set_bmap_eq_status_in(info_i, bmap, info[j].tab);
 	if (bmap->n_eq && !info_i->eq)
 		goto error;
 	if (any_eq(info_i, STATUS_SEPARATE))
