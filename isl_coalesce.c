@@ -3340,69 +3340,69 @@ error:
 	return isl_stat_error;
 }
 
-/* Check if the union of the basic maps represented by info[i] and info[j]
+/* Check if the union of the basic maps represented by "info_i" and "info_j"
  * can be represented by a single basic map,
- * after expanding the divs of info[i] to match those of info[j].
+ * after expanding the divs of "info_i" to match those of "info_j".
  * If so, replace the pair by the single basic map and return
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  *
- * The caller has already checked for info[j] being a subset of info[i].
- * If some of the divs of info[j] are unknown, then the expanded info[i]
+ * The caller has already checked for "info_j" being a subset of "info_i".
+ * If some of the divs of "info_j" are unknown, then the expanded "info_i"
  * will not have the corresponding div constraints.  The other patterns
  * therefore cannot apply.  Skip the computation in this case.
  *
  * The expansion is performed using the divs "div" and expansion "exp"
  * computed by the caller.
- * info[i].bmap has already been expanded and the result is passed in
+ * info_i->bmap has already been expanded and the result is passed in
  * as "bmap".
- * The "eq" and "ineq" fields of info[i] reflect the status of
- * the constraints of the expanded "bmap" with respect to info[j].tab.
- * However, inequality constraints that are redundant in info[i].tab
+ * The "eq" and "ineq" fields of "info_i" reflect the status of
+ * the constraints of the expanded "bmap" with respect to info_j->tab.
+ * However, inequality constraints that are redundant in info_i->tab
  * have not yet been marked as such because no tableau was available.
  *
- * Replace info[i].bmap by "bmap" and expand info[i].tab as well,
- * updating info[i].ineq with respect to the redundant constraints.
- * Then try and coalesce the expanded info[i] with info[j],
- * reusing the information in info[i].eq and info[i].ineq.
- * If this does not result in any coalescing or if it results in info[j]
+ * Replace info_i->bmap by "bmap" and expand info_i->tab as well,
+ * updating info_i->ineq with respect to the redundant constraints.
+ * Then try and coalesce the expanded "info_i" with "info_j",
+ * reusing the information in info_i->eq and info_i->ineq.
+ * If this does not result in any coalescing or if it results in "info_j"
  * getting dropped (which should not happen in practice, since the case
- * of info[j] being a subset of info[i] has already been checked by
- * the caller), then revert info[i] to its original state.
+ * of "info_j" being a subset of "info_i" has already been checked by
+ * the caller), then revert "info_i" to its original state.
  */
 static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
-	int i, int j, struct isl_coalesce_info *info, __isl_keep isl_mat *div,
-	int *exp)
+	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j,
+	__isl_keep isl_mat *div, int *exp)
 {
 	isl_bool known;
 	isl_basic_map *bmap_i;
 	struct isl_tab_undo *snap;
 	enum isl_change change = isl_change_none;
 
-	known = isl_basic_map_divs_known(info[j].bmap);
+	known = isl_basic_map_divs_known(info_j->bmap);
 	if (known < 0 || !known) {
-		clear_status(&info[i]);
+		clear_status(info_i);
 		isl_basic_map_free(bmap);
 		return known < 0 ? isl_change_error : isl_change_none;
 	}
 
-	bmap_i = isl_basic_map_copy(info[i].bmap);
-	snap = isl_tab_snap(info[i].tab);
-	if (expand_tab(&info[i], exp, bmap) < 0)
+	bmap_i = isl_basic_map_copy(info_i->bmap);
+	snap = isl_tab_snap(info_i->tab);
+	if (expand_tab(info_i, exp, bmap) < 0)
 		change = isl_change_error;
 
-	init_status(&info[j]);
+	init_status(info_j);
 	if (change == isl_change_none)
-		change = coalesce_local_pair_reuse(&info[i], &info[j]);
+		change = coalesce_local_pair_reuse(info_i, info_j);
 	else
-		clear_status(&info[i]);
+		clear_status(info_i);
 	if (change != isl_change_none && change != isl_change_drop_second) {
 		isl_basic_map_free(bmap_i);
 	} else {
-		isl_basic_map_free(info[i].bmap);
-		info[i].bmap = bmap_i;
+		isl_basic_map_free(info_i->bmap);
+		info_i->bmap = bmap_i;
 
-		if (isl_tab_rollback(info[i].tab, snap) < 0)
+		if (isl_tab_rollback(info_i->tab, snap) < 0)
 			change = isl_change_error;
 	}
 
@@ -3467,7 +3467,8 @@ static enum isl_change coalesce_with_expanded_divs(
 	}
 
 	if (change == isl_change_none && i != -1)
-		return coalesce_expand_tab_divs(bmap, i, j, info, div, exp);
+		return coalesce_expand_tab_divs(bmap, &info[i], &info[j], div,
+						exp);
 
 done:
 	isl_basic_map_free(bmap);
