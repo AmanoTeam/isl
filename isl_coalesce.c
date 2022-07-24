@@ -2292,33 +2292,33 @@ static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
  * Otherwise, try to extend one basic map with the other or
  * wrap one basic map in the other.
  */
-static enum isl_change check_adj_eq(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_adj_eq(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
-	if (any_eq(&info[i], STATUS_ADJ_INEQ) &&
-	    any_eq(&info[j], STATUS_ADJ_INEQ))
+	if (any_eq(info_i, STATUS_ADJ_INEQ) &&
+	    any_eq(info_j, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	if (any_eq(&info[i], STATUS_ADJ_INEQ))
-		return check_adj_eq(j, i, info);
+	if (any_eq(info_i, STATUS_ADJ_INEQ))
+		return check_adj_eq(info_j, info_i);
 
 	/* j has an equality adjacent to an inequality in i */
 
-	if (count_ineq(&info[i], STATUS_ADJ_EQ) != 1) {
-		if (all_valid_or_cut(&info[i]))
-			return can_wrap_in_set(&info[i], &info[j]);
+	if (count_ineq(info_i, STATUS_ADJ_EQ) != 1) {
+		if (all_valid_or_cut(info_i))
+			return can_wrap_in_set(info_i, info_j);
 		return isl_change_none;
 	}
-	if (any_eq(&info[i], STATUS_CUT))
+	if (any_eq(info_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(&info[j], STATUS_ADJ_EQ) ||
-	    any_ineq(&info[i], STATUS_ADJ_INEQ) ||
-	    any_ineq(&info[j], STATUS_ADJ_INEQ))
+	if (any_ineq(info_j, STATUS_ADJ_EQ) ||
+	    any_ineq(info_i, STATUS_ADJ_INEQ) ||
+	    any_ineq(info_j, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	return check_single_adj_eq(&info[i], &info[j]);
+	return check_single_adj_eq(info_i, info_j);
 }
 
 /* Disjunct "j" lies on a hyperplane that is adjacent to disjunct "i".
@@ -2659,7 +2659,7 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		change = check_eq_adj_eq(&info[j], &info[i]);
 	} else if (any_eq(&info[i], STATUS_ADJ_INEQ) ||
 		   any_eq(&info[j], STATUS_ADJ_INEQ)) {
-		change = check_adj_eq(i, j, info);
+		change = check_adj_eq(&info[i], &info[j]);
 	} else if (any_ineq(&info[i], STATUS_ADJ_EQ)) {
 		change = check_ineq_adj_eq(i, j, info);
 	} else if (any_ineq(&info[j], STATUS_ADJ_EQ)) {
