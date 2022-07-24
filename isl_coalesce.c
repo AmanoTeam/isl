@@ -1118,23 +1118,26 @@ static enum isl_change extend(struct isl_coalesce_info *info_i,
 	return isl_change_fuse;
 }
 
-/* Basic map "i" has "n" inequality constraints (collected in "relax")
- * that are such that they include basic map "j" if they are relaxed
- * by one.  All the other inequalities are valid for "j".
- * Check if basic map "j" forms an extension of basic map "i".
+/* The basic map of "info_i" has "n" inequality constraints
+ * (collected in "relax")
+ * that are such that they include the basic map of "info_j" if they are relaxed
+ * by one.  All the other inequalities are valid for "info_j".
+ * Check if the basic map of "info_j" forms an extension
+ * of the basic map of "info_i".
  *
  * In particular, relax the constraints in "relax", compute the corresponding
  * facets one by one and check whether each of these is included
  * in the other basic map.
  * Before testing for inclusion, the constraints on each facet
  * are tightened to increase the chance of an inclusion being detected.
- * (Adding the valid constraints of "j" to the tableau of "i", as is done
+ * (Adding the valid constraints of "info_j" to the tableau of "info_i",
+ * as is done
  * in is_adj_ineq_extension, may further increase those chances, but this
  * is not currently done.)
  * If each facet is included, we know that relaxing the constraints extends
  * the basic map with exactly the other basic map (we already know that this
  * other basic map is included in the extension, because all other
- * inequality constraints are valid of "j") and we can replace the
+ * inequality constraints are valid of "info_j") and we can replace the
  * two basic maps by this extension.
  *
  * If any of the relaxed constraints turn out to be redundant, then bail out.
@@ -1162,8 +1165,8 @@ static enum isl_change extend(struct isl_coalesce_info *info_i,
  *	| /			| /
  *	|/			|/
  */
-static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
-	struct isl_coalesce_info *info)
+static enum isl_change is_relaxed_extension(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, int n, int *relax)
 {
 	int l;
 	isl_bool super;
@@ -1172,50 +1175,50 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 	for (l = 0; l < n; ++l) {
 		isl_bool is_eq;
 
-		is_eq = isl_tab_ineq_is_equality(info[i].tab, relax[l]);
+		is_eq = isl_tab_ineq_is_equality(info_i->tab, relax[l]);
 		if (is_eq < 0)
 			return isl_change_error;
 		else if (is_eq)
 			return isl_change_none;
 	}
 
-	snap = isl_tab_snap(info[i].tab);
+	snap = isl_tab_snap(info_i->tab);
 	for (l = 0; l < n; ++l)
-		if (isl_tab_ineq_relax(info[i].tab, relax[l]) < 0)
+		if (isl_tab_ineq_relax(info_i->tab, relax[l]) < 0)
 			return isl_change_error;
 	for (l = 0; l < n; ++l) {
 		isl_bool red;
 
-		red = isl_tab_ineq_is_redundant(info[i].tab, relax[l]);
+		red = isl_tab_ineq_is_redundant(info_i->tab, relax[l]);
 		if (red < 0)
 			return isl_change_error;
 		if (!red)
 			continue;
-		if (isl_tab_rollback(info[i].tab, snap) < 0)
+		if (isl_tab_rollback(info_i->tab, snap) < 0)
 			return isl_change_error;
 		return isl_change_none;
 	}
-	snap2 = isl_tab_snap(info[i].tab);
+	snap2 = isl_tab_snap(info_i->tab);
 	for (l = 0; l < n; ++l) {
-		if (isl_tab_rollback(info[i].tab, snap2) < 0)
+		if (isl_tab_rollback(info_i->tab, snap2) < 0)
 			return isl_change_error;
-		if (isl_tab_ineq_select_facet(info[i].tab, relax[l]) < 0)
+		if (isl_tab_ineq_select_facet(info_i->tab, relax[l]) < 0)
 			return isl_change_error;
-		if (tighten_on_relaxed_facet(&info[i], n, relax, l) < 0)
+		if (tighten_on_relaxed_facet(info_i, n, relax, l) < 0)
 			return isl_change_error;
-		super = contains(&info[j], info[i].tab);
+		super = contains(info_j, info_i->tab);
 		if (super < 0)
 			return isl_change_error;
 		if (super)
 			continue;
-		if (isl_tab_rollback(info[i].tab, snap) < 0)
+		if (isl_tab_rollback(info_i->tab, snap) < 0)
 			return isl_change_error;
 		return isl_change_none;
 	}
 
-	if (isl_tab_rollback(info[i].tab, snap2) < 0)
+	if (isl_tab_rollback(info_i->tab, snap2) < 0)
 		return isl_change_error;
-	return extend(&info[i], &info[j], n, relax);
+	return extend(info_i, info_j, n, relax);
 }
 
 /* Data structure that keeps track of the wrapping constraints
@@ -2262,7 +2265,8 @@ static enum isl_change check_single_adj_eq(int i, int j,
 		relax = &k;
 	}
 	if (try_relax && change == isl_change_none)
-		change = is_relaxed_extension(i, j, 1 + n_cut, relax, info);
+		change = is_relaxed_extension(&info[i], &info[j], 1 + n_cut,
+						relax);
 	if (n_cut > 0)
 		free(relax);
 	if (change != isl_change_none)
