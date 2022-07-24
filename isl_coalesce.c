@@ -2224,24 +2224,27 @@ static isl_bool all_cut_by_one(struct isl_coalesce_info *info_i,
 	return isl_bool_true;
 }
 
-/* Given two basic maps such that "j" has at least one equality constraint
- * that is adjacent to an inequality constraint of "i" and such that "i" has
+/* Given two basic maps such that the one of "info_j" has
+ * at least one equality constraint
+ * that is adjacent to an inequality constraint of "info_i" and
+ * such that "info_i" has
  * exactly one inequality constraint that is adjacent to an equality
- * constraint of "j", check whether "i" can be extended to include "j" or
- * whether "j" can be wrapped into "i".
- * All remaining constraints of "i" and "j" are assumed to be valid
+ * constraint of "info_j",
+ * check whether "info_i" can be extended to include "info_j" or
+ * whether "info_j" can be wrapped into "info_i".
+ * All remaining constraints of "info_i" and "info_j" are assumed to be valid
  * or cut constraints of the other basic map.
- * However, none of the equality constraints of "i" are cut constraints.
+ * However, none of the equality constraints of "info_i" are cut constraints.
  *
- * If "i" has any "cut" inequality constraints, then check if relaxing
+ * If "info_i" has any "cut" inequality constraints, then check if relaxing
  * each of them by one is sufficient for them to become valid.
  * If so, check if the inequality constraint adjacent to an equality
- * constraint of "j" along with all these cut constraints
- * can be relaxed by one to contain exactly "j".
- * Otherwise, or if this fails, check if "j" can be wrapped into "i".
+ * constraint of "info_j" along with all these cut constraints
+ * can be relaxed by one to contain exactly "info_j".
+ * Otherwise, or if this fails, check if "info_j" can be wrapped into "info_i".
  */
-static enum isl_change check_single_adj_eq(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	enum isl_change change = isl_change_none;
 	int k;
@@ -2250,17 +2253,17 @@ static enum isl_change check_single_adj_eq(int i, int j,
 	isl_ctx *ctx;
 	isl_bool try_relax;
 
-	n_cut = count_ineq(&info[i], STATUS_CUT);
+	n_cut = count_ineq(info_i, STATUS_CUT);
 
-	k = find_ineq(&info[i], STATUS_ADJ_EQ);
+	k = find_ineq(info_i, STATUS_ADJ_EQ);
 
 	if (n_cut > 0) {
-		ctx = isl_basic_map_get_ctx(info[i].bmap);
+		ctx = isl_basic_map_get_ctx(info_i->bmap);
 		relax = isl_calloc_array(ctx, int, 1 + n_cut);
 		if (!relax)
 			return isl_change_error;
 		relax[0] = k;
-		try_relax = all_cut_by_one(&info[i], &info[j], relax + 1);
+		try_relax = all_cut_by_one(info_i, info_j, relax + 1);
 		if (try_relax < 0)
 			change = isl_change_error;
 	} else {
@@ -2268,14 +2271,13 @@ static enum isl_change check_single_adj_eq(int i, int j,
 		relax = &k;
 	}
 	if (try_relax && change == isl_change_none)
-		change = is_relaxed_extension(&info[i], &info[j], 1 + n_cut,
-						relax);
+		change = is_relaxed_extension(info_i, info_j, 1 + n_cut, relax);
 	if (n_cut > 0)
 		free(relax);
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_facet(&info[i], &info[j], k, n_cut > 0);
+	change = can_wrap_in_facet(info_i, info_j, k, n_cut > 0);
 
 	return change;
 }
@@ -2316,7 +2318,7 @@ static enum isl_change check_adj_eq(int i, int j,
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	return check_single_adj_eq(i, j, info);
+	return check_single_adj_eq(&info[i], &info[j]);
 }
 
 /* Disjunct "j" lies on a hyperplane that is adjacent to disjunct "i".
