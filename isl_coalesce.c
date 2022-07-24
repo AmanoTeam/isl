@@ -1773,29 +1773,29 @@ error:
  * still be able to fuse the two basic maps, but we need to perform
  * some additional checks in is_adj_ineq_extension.
  */
-static enum isl_change check_adj_ineq(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_adj_ineq(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int count_i, count_j;
 	int cut_i, cut_j;
 
-	count_i = count_ineq(&info[i], STATUS_ADJ_INEQ);
-	count_j = count_ineq(&info[j], STATUS_ADJ_INEQ);
+	count_i = count_ineq(info_i, STATUS_ADJ_INEQ);
+	count_j = count_ineq(info_j, STATUS_ADJ_INEQ);
 
 	if (count_i != 1 && count_j != 1)
 		return isl_change_none;
 
-	cut_i = any_eq(&info[i], STATUS_CUT) || any_ineq(&info[i], STATUS_CUT);
-	cut_j = any_eq(&info[j], STATUS_CUT) || any_ineq(&info[j], STATUS_CUT);
+	cut_i = any_eq(info_i, STATUS_CUT) || any_ineq(info_i, STATUS_CUT);
+	cut_j = any_eq(info_j, STATUS_CUT) || any_ineq(info_j, STATUS_CUT);
 
 	if (!cut_i && !cut_j && count_i == 1 && count_j == 1)
-		return fuse(&info[i], &info[j], NULL, 0, 0);
+		return fuse(info_i, info_j, NULL, 0, 0);
 
 	if (count_i == 1 && !cut_i)
-		return is_adj_ineq_extension(&info[i], &info[j]);
+		return is_adj_ineq_extension(info_i, info_j);
 
 	if (count_j == 1 && !cut_j)
-		return is_adj_ineq_extension(&info[j], &info[i]);
+		return is_adj_ineq_extension(info_j, info_i);
 
 	return isl_change_none;
 }
@@ -2667,7 +2667,7 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		change = check_ineq_adj_eq(&info[j], &info[i]);
 	} else if (any_ineq(&info[i], STATUS_ADJ_INEQ) ||
 		   any_ineq(&info[j], STATUS_ADJ_INEQ)) {
-		change = check_adj_ineq(i, j, info);
+		change = check_adj_ineq(&info[i], &info[j]);
 	} else {
 		if (!any_eq(&info[i], STATUS_CUT) &&
 		    !any_eq(&info[j], STATUS_CUT))
