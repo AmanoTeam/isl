@@ -1078,42 +1078,43 @@ error:
 	return isl_stat_error;
 }
 
-/* Replace the basic maps "i" and "j" by an extension of "i"
+/* Replace the basic maps of "info_i" and "info_j" by an extension of "info_i"
  * along the "n" inequality constraints in "relax" by one.
- * The tableau info[i].tab has already been extended.
- * Extend info[i].bmap accordingly by relaxing all constraints in "relax"
+ * The tableau info_i->tab has already been extended.
+ * Extend info_i->bmap accordingly by relaxing all constraints in "relax"
  * by one.
  * Each integer division that does not have exactly the same
- * definition in "i" and "j" is marked unknown and the basic map
+ * definition in "info_i" and "info_j" is marked unknown and the basic map
  * is scheduled to be simplified in an attempt to recover
  * the integer division definition.
- * Place the extension in the position that is the smallest of i and j.
+ * Place the extension in the position that is the smallest of "info_i" and
+ * "info_j".
  */
-static enum isl_change extend(int i, int j, int n, int *relax,
-	struct isl_coalesce_info *info)
+static enum isl_change extend(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, int n, int *relax)
 {
 	int l;
 	isl_size total;
 
-	info[i].bmap = isl_basic_map_cow(info[i].bmap);
-	total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	info_i->bmap = isl_basic_map_cow(info_i->bmap);
+	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	if (total < 0)
 		return isl_change_error;
-	for (l = 0; l < info[i].bmap->n_div; ++l)
-		if (!isl_seq_eq(info[i].bmap->div[l],
-				info[j].bmap->div[l], 1 + 1 + total)) {
-			isl_int_set_si(info[i].bmap->div[l][0], 0);
-			info[i].simplify = 1;
+	for (l = 0; l < info_i->bmap->n_div; ++l)
+		if (!isl_seq_eq(info_i->bmap->div[l],
+				info_j->bmap->div[l], 1 + 1 + total)) {
+			isl_int_set_si(info_i->bmap->div[l][0], 0);
+			info_i->simplify = 1;
 		}
 	for (l = 0; l < n; ++l)
-		isl_int_add_ui(info[i].bmap->ineq[relax[l]][0],
-				info[i].bmap->ineq[relax[l]][0], 1);
-	ISL_F_CLR(info[i].bmap, ISL_BASIC_MAP_NO_REDUNDANT);
-	ISL_F_SET(info[i].bmap, ISL_BASIC_MAP_FINAL);
-	drop(&info[j]);
-	info[i].modified = 1;
-	if (j < i)
-		exchange(&info[i], &info[j]);
+		isl_int_add_ui(info_i->bmap->ineq[relax[l]][0],
+				info_i->bmap->ineq[relax[l]][0], 1);
+	ISL_F_CLR(info_i->bmap, ISL_BASIC_MAP_NO_REDUNDANT);
+	ISL_F_SET(info_i->bmap, ISL_BASIC_MAP_FINAL);
+	drop(info_j);
+	info_i->modified = 1;
+	if (info_j < info_i)
+		exchange(info_i, info_j);
 	return isl_change_fuse;
 }
 
@@ -1214,7 +1215,7 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 
 	if (isl_tab_rollback(info[i].tab, snap2) < 0)
 		return isl_change_error;
-	return extend(i, j, n, relax, info);
+	return extend(&info[i], &info[j], n, relax);
 }
 
 /* Data structure that keeps track of the wrapping constraints
