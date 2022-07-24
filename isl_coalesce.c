@@ -1269,7 +1269,7 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
  * applying wrapping.
  */
 static isl_stat wraps_init(struct isl_wraps *wraps, __isl_take isl_mat *mat,
-	struct isl_coalesce_info *info, int i, int j)
+	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j)
 {
 	isl_ctx *ctx;
 
@@ -1285,9 +1285,9 @@ static isl_stat wraps_init(struct isl_wraps *wraps, __isl_take isl_mat *mat,
 		return isl_stat_ok;
 	isl_int_init(wraps->max);
 	isl_int_set_si(wraps->max, 0);
-	if (wraps_update_max(wraps, &info[i]) < 0)
+	if (wraps_update_max(wraps, info_i) < 0)
 		return isl_stat_error;
-	if (wraps_update_max(wraps, &info[j]) < 0)
+	if (wraps_update_max(wraps, info_j) < 0)
 		return isl_stat_error;
 
 	return isl_stat_ok;
@@ -1707,7 +1707,7 @@ static enum isl_change is_adj_ineq_extension(int i, int j,
 	ctx = isl_basic_map_get_ctx(info[i].bmap);
 	bound = isl_vec_alloc(ctx, 1 + total);
 	mat = isl_mat_alloc(ctx, 2 * n_eq_i + n_ineq_i, 1 + total);
-	if (wraps_init(&wraps, mat, info, i, j) < 0)
+	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
 		goto error;
 	if (!bound || !set_j)
 		goto error;
@@ -1828,7 +1828,7 @@ static enum isl_change can_wrap_in_facet(int i, int j, int k,
 	mat = isl_mat_alloc(ctx, 2 * (info[i].bmap->n_eq + info[j].bmap->n_eq) +
 				    info[i].bmap->n_ineq + info[j].bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, info, i, j) < 0)
+	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
@@ -2014,7 +2014,7 @@ static enum isl_change wrap_in_facets(int i, int j, int n,
 	set_i = set_from_updated_bmap(&info[i]);
 	ctx = isl_basic_map_get_ctx(info[i].bmap);
 	mat = isl_mat_alloc(ctx, max_wrap, 1 + total);
-	if (wraps_init(&wraps, mat, info, i, j) < 0)
+	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
 		goto error;
 	if (!set_i)
 		goto error;
@@ -2373,7 +2373,7 @@ static enum isl_change check_eq_adj_eq(int i, int j,
 	mat = isl_mat_alloc(ctx, 2 * (info[i].bmap->n_eq + info[j].bmap->n_eq) +
 				    info[i].bmap->n_ineq + info[j].bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, info, i, j) < 0)
+	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
