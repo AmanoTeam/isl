@@ -1992,45 +1992,46 @@ static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
 	return fuse(info_i, info_j, wraps->mat, 0, 1);
 }
 
-/* Given a pair of basic maps i and j such that j sticks out
- * of i at n cut constraints, each time by at most one,
+/* Given a pair of basic maps corresponding to "info_i" and "info_j"
+ * such that "info_j" sticks out
+ * of "info_i" at n cut constraints, each time by at most one,
  * try to compute wrapping constraints and replace the two
  * basic maps by a single basic map.
- * The other constraints of i are assumed to be valid for j.
+ * The other constraints of "info_i" are assumed to be valid for "info_j".
  *
  * The core computation is performed by try_wrap_in_facets.
  * This function simply extracts an underlying set representation
- * of basic map i and initializes the data structure for keeping
+ * of the basic map of "info_i" and initializes the data structure for keeping
  * track of wrapping constraints.
  */
-static enum isl_change wrap_in_facets(int i, int j, int n,
-	struct isl_coalesce_info *info)
+static enum isl_change wrap_in_facets(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, int n)
 {
 	enum isl_change change = isl_change_none;
 	struct isl_wraps wraps;
 	isl_ctx *ctx;
 	isl_mat *mat;
 	isl_set *set_i = NULL;
-	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	int max_wrap;
 
 	if (total < 0)
 		return isl_change_error;
-	if (isl_tab_extend_cons(info[j].tab, 1) < 0)
+	if (isl_tab_extend_cons(info_j->tab, 1) < 0)
 		return isl_change_error;
 
-	max_wrap = 1 + 2 * info[j].bmap->n_eq + info[j].bmap->n_ineq;
+	max_wrap = 1 + 2 * info_j->bmap->n_eq + info_j->bmap->n_ineq;
 	max_wrap *= n;
 
-	set_i = set_from_updated_bmap(&info[i]);
-	ctx = isl_basic_map_get_ctx(info[i].bmap);
+	set_i = set_from_updated_bmap(info_i);
+	ctx = isl_basic_map_get_ctx(info_i->bmap);
 	mat = isl_mat_alloc(ctx, max_wrap, 1 + total);
-	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
+	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
 		goto error;
 	if (!set_i)
 		goto error;
 
-	change = try_wrap_in_facets(&info[i], &info[j], &wraps, set_i);
+	change = try_wrap_in_facets(info_i, info_j, &wraps, set_i);
 
 	wraps_free(&wraps);
 	isl_set_free(set_i);
@@ -2168,7 +2169,7 @@ static enum isl_change can_wrap_in_set(int i, int j,
 			return isl_change_none;
 	}
 
-	return wrap_in_facets(i, j, n, info);
+	return wrap_in_facets(&info[i], &info[j], n);
 }
 
 /* Check if either i or j has only cut constraints that can
