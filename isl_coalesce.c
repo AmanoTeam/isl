@@ -2491,29 +2491,29 @@ static int all_ineq_valid_or_single_adj_ineq(struct isl_coalesce_info *info)
 	return k != -1;
 }
 
-/* Basic map "i" has one or more equality constraints that separate it
- * from basic map "j".  Check if it happens to be an extension
- * of basic map "j".
- * In particular, check that all constraints of "j" are valid for "i",
+/* The basic map of "info_i" has one or more equality constraints that
+ * separate it from that of "info_j".  Check if it happens to be an extension
+ * of the basic map of "info_j".
+ * In particular, check that all constraints of "info_j" are valid for "info_i",
  * except for one inequality constraint that is adjacent
- * to an inequality constraints of "i".
- * If so, check for "i" being an extension of "j" by calling
+ * to an inequality constraints of "info_i".
+ * If so, check for "info_i" being an extension of "info_j" by calling
  * is_adj_ineq_extension.
  *
  * Clean up the memory allocated for keeping track of the status
  * of the constraints before returning.
  */
-static enum isl_change separating_equality(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	enum isl_change change = isl_change_none;
 
-	if (all(info[j].eq, 2 * info[j].bmap->n_eq, STATUS_VALID) &&
-	    all_ineq_valid_or_single_adj_ineq(&info[j]))
-		change = is_adj_ineq_extension(&info[j], &info[i]);
+	if (all(info_j->eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
+	    all_ineq_valid_or_single_adj_ineq(info_j))
+		change = is_adj_ineq_extension(info_j, info_i);
 
-	clear_status(&info[i]);
-	clear_status(&info[j]);
+	clear_status(info_i);
+	clear_status(info_j);
 	return change;
 }
 
@@ -2624,9 +2624,9 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		goto error;
 
 	if (any_eq(&info[i], STATUS_SEPARATE))
-		return separating_equality(i, j, info);
+		return separating_equality(&info[i], &info[j]);
 	if (any_eq(&info[j], STATUS_SEPARATE))
-		return separating_equality(j, i, info);
+		return separating_equality(&info[j], &info[i]);
 
 	if (all(info[i].eq, 2 * info[i].bmap->n_eq, STATUS_VALID) &&
 	    all(info[i].ineq, info[i].bmap->n_ineq, STATUS_VALID)) {
