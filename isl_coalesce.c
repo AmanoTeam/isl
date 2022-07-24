@@ -1800,19 +1800,22 @@ static enum isl_change check_adj_ineq(int i, int j,
 	return isl_change_none;
 }
 
-/* Given a basic map i with a constraint k that is adjacent to
- * basic map j, check if we can wrap
- * both the facet corresponding to k (if "wrap_facet" is set) and basic map j
+/* Given a basic map corresponding to "info_i" with a constraint k
+ * that is adjacent to
+ * the basic map of "info_j", check if we can wrap
+ * both the facet corresponding to k (if "wrap_facet" is set) and
+ * the basic map of "info_j"
  * (always) around their ridges to include the other set.
  * If so, replace the pair of basic maps by their union.
  *
- * All constraints of i (except k) are assumed to be valid or
- * cut constraints for j.
- * Wrapping the cut constraints to include basic map j may result
- * in constraints that are no longer valid of basic map i
- * we have to check that the resulting wrapping constraints are valid for i.
- * If "wrap_facet" is not set, then all constraints of i (except k)
- * are assumed to be valid for j.
+ * All constraints of "info_i" (except k) are assumed to be valid or
+ * cut constraints for "info_j".
+ * Wrapping the cut constraints to include the basic map of "info_j" may result
+ * in constraints that are no longer valid of the basic map of "info_i"
+ * we have to check that the resulting wrapping constraints are valid
+ * for "info_i".
+ * If "wrap_facet" is not set, then all constraints of "info_i" (except k)
+ * are assumed to be valid for "info_j".
  *        ____			  _____
  *       /    | 		 /     \
  *      /     ||  		/      |
@@ -1821,8 +1824,8 @@ static enum isl_change check_adj_ineq(int i, int j,
  *        \___||		  \____|
  *
  */
-static enum isl_change can_wrap_in_facet(int i, int j, int k,
-	struct isl_coalesce_info *info, int wrap_facet)
+static enum isl_change can_wrap_in_facet(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, int k, int wrap_facet)
 {
 	enum isl_change change = isl_change_none;
 	struct isl_wraps wraps;
@@ -1831,43 +1834,43 @@ static enum isl_change can_wrap_in_facet(int i, int j, int k,
 	struct isl_set *set_i = NULL;
 	struct isl_set *set_j = NULL;
 	struct isl_vec *bound = NULL;
-	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 
 	if (total < 0)
 		return isl_change_error;
-	set_i = set_from_updated_bmap(&info[i]);
-	set_j = set_from_updated_bmap(&info[j]);
-	ctx = isl_basic_map_get_ctx(info[i].bmap);
-	mat = isl_mat_alloc(ctx, 2 * (info[i].bmap->n_eq + info[j].bmap->n_eq) +
-				    info[i].bmap->n_ineq + info[j].bmap->n_ineq,
+	set_i = set_from_updated_bmap(info_i);
+	set_j = set_from_updated_bmap(info_j);
+	ctx = isl_basic_map_get_ctx(info_i->bmap);
+	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
+				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, &info[i], &info[j]) < 0)
+	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
 		goto error;
 
-	isl_seq_cpy(bound->el, info[i].bmap->ineq[k], 1 + total);
+	isl_seq_cpy(bound->el, info_i->bmap->ineq[k], 1 + total);
 	isl_int_add_ui(bound->el[0], bound->el[0], 1);
 	isl_seq_normalize(ctx, bound->el, 1 + total);
 
 	isl_seq_cpy(wraps.mat->row[0], bound->el, 1 + total);
 	wraps.mat->n_row = 1;
 
-	if (add_wraps(&wraps, &info[j], bound->el, set_i) < 0)
+	if (add_wraps(&wraps, info_j, bound->el, set_i) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
 
 	if (wrap_facet) {
-		if (add_wraps_around_facet(&wraps, &info[i], k,
+		if (add_wraps_around_facet(&wraps, info_i, k,
 					    bound->el, set_j) < 0)
 			goto error;
 		if (wraps.failed)
 			goto unbounded;
 	}
 
-	change = fuse(&info[i], &info[j], wraps.mat, 0, 0);
+	change = fuse(info_i, info_j, wraps.mat, 0, 0);
 
 unbounded:
 	wraps_free(&wraps);
@@ -2272,7 +2275,7 @@ static enum isl_change check_single_adj_eq(int i, int j,
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_facet(i, j, k, info, n_cut > 0);
+	change = can_wrap_in_facet(&info[i], &info[j], k, n_cut > 0);
 
 	return change;
 }
@@ -2344,7 +2347,7 @@ static enum isl_change check_ineq_adj_eq(int i, int j,
 
 	k = find_ineq(&info[i], STATUS_ADJ_EQ);
 
-	return can_wrap_in_facet(i, j, k, info, 0);
+	return can_wrap_in_facet(&info[i], &info[j], k, 0);
 }
 
 /* The two basic maps lie on adjacent hyperplanes.  In particular,
