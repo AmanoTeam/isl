@@ -490,17 +490,18 @@ static __isl_give isl_basic_map *add_valid_constraints(
 }
 
 /* Is "bmap" defined by a number of (non-redundant) constraints that
- * is greater than the number of constraints of basic maps i and j combined?
+ * is greater than the number of constraints of the basic maps of "info_i" and
+ * "info_j" combined?
  * Equalities are counted as two inequalities.
  */
-static isl_bool number_of_constraints_increases(int i, int j,
-	struct isl_coalesce_info *info,
+static isl_bool number_of_constraints_increases(
+	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j,
 	__isl_keep isl_basic_map *bmap, struct isl_tab *tab)
 {
 	int k, n_old, n_new;
 
-	n_old = 2 * info[i].bmap->n_eq + info[i].bmap->n_ineq;
-	n_old += 2 * info[j].bmap->n_eq + info[j].bmap->n_ineq;
+	n_old = 2 * info_i->bmap->n_eq + info_i->bmap->n_ineq;
+	n_old += 2 * info_j->bmap->n_eq + info_j->bmap->n_ineq;
 
 	n_new = 2 * bmap->n_eq;
 	for (k = 0; k < bmap->n_ineq; ++k) {
@@ -609,8 +610,8 @@ static enum isl_change fuse(int i, int j, struct isl_coalesce_info *info,
 		goto error;
 
 	if (check_number)
-		skip = number_of_constraints_increases(i, j, info, fused,
-							fused_tab);
+		skip = number_of_constraints_increases(&info[i], &info[j],
+							fused, fused_tab);
 	if (skip < 0)
 		goto error;
 	if (skip) {
