@@ -2321,35 +2321,36 @@ static enum isl_change check_adj_eq(struct isl_coalesce_info *info_i,
 	return check_single_adj_eq(info_i, info_j);
 }
 
-/* Disjunct "j" lies on a hyperplane that is adjacent to disjunct "i".
- * In particular, disjunct "i" has an inequality constraint that is adjacent
- * to a (combination of) equality constraint(s) of disjunct "j",
- * but disjunct "j" has no explicit equality constraint adjacent
- * to an inequality constraint of disjunct "i".
+/* Disjunct "info_j" lies on a hyperplane that is adjacent to disjunct "info_i".
+ * In particular, disjunct "info_i" has an inequality constraint
+ * that is adjacent
+ * to a (combination of) equality constraint(s) of disjunct "info_j",
+ * but disjunct "info_j" has no explicit equality constraint adjacent
+ * to an inequality constraint of disjunct "info_i".
  *
- * Disjunct "i" is already known not to have any equality constraints
+ * Disjunct "info_i" is already known not to have any equality constraints
  * that are adjacent to an equality or inequality constraint.
  * Check that, other than the inequality constraint mentioned above,
- * all other constraints of disjunct "i" are valid for disjunct "j".
- * If so, try and wrap in disjunct "j".
+ * all other constraints of disjunct "info_i" are valid for disjunct "info_j".
+ * If so, try and wrap in disjunct "info_j".
  */
-static enum isl_change check_ineq_adj_eq(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change check_ineq_adj_eq(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	int k;
 
-	if (any_eq(&info[i], STATUS_CUT))
+	if (any_eq(info_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(&info[i], STATUS_CUT))
+	if (any_ineq(info_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(&info[i], STATUS_ADJ_INEQ))
+	if (any_ineq(info_i, STATUS_ADJ_INEQ))
 		return isl_change_none;
-	if (count_ineq(&info[i], STATUS_ADJ_EQ) != 1)
+	if (count_ineq(info_i, STATUS_ADJ_EQ) != 1)
 		return isl_change_none;
 
-	k = find_ineq(&info[i], STATUS_ADJ_EQ);
+	k = find_ineq(info_i, STATUS_ADJ_EQ);
 
-	return can_wrap_in_facet(&info[i], &info[j], k, 0);
+	return can_wrap_in_facet(info_i, info_j, k, 0);
 }
 
 /* The two basic maps lie on adjacent hyperplanes.  In particular,
@@ -2661,9 +2662,9 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		   any_eq(&info[j], STATUS_ADJ_INEQ)) {
 		change = check_adj_eq(&info[i], &info[j]);
 	} else if (any_ineq(&info[i], STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(i, j, info);
+		change = check_ineq_adj_eq(&info[i], &info[j]);
 	} else if (any_ineq(&info[j], STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(j, i, info);
+		change = check_ineq_adj_eq(&info[j], &info[i]);
 	} else if (any_ineq(&info[i], STATUS_ADJ_INEQ) ||
 		   any_ineq(&info[j], STATUS_ADJ_INEQ)) {
 		change = check_adj_ineq(i, j, info);
