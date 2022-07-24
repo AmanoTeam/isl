@@ -750,30 +750,32 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
 	return isl_bool_true;
 }
 
-/* Basic map "i" has an inequality "k" that is adjacent
- * to some inequality of basic map "j".  All the other inequalities
- * are valid for "j".
+/* The basic map of "info_i" has an inequality "k" that is adjacent
+ * to some inequality of the basic map of "info_j".  All the other inequalities
+ * are valid for the basic map of "info_j".
  * If not NULL, then "extra" contains extra wrapping constraints that are valid
- * for both "i" and "j".
- * Check if basic map "j" forms an extension of basic map "i",
+ * for both basic maps.
+ * Check if the basic map of "info_j" forms an extension of that of "info_i",
  * taking into account the extra constraints, if any.
  *
  * Note that this function is only called if some of the equalities or
- * inequalities of basic map "j" do cut basic map "i".  The function is
+ * inequalities of the basic map of "info_j" do cut that of "info_i".
+ * The function is
  * correct even if there are no such cut constraints, but in that case
  * the additional checks performed by this function are overkill.
  *
  * In particular, we replace constraint k, say f >= 0, by constraint
- * f <= -1, add the inequalities of "j" that are valid for "i",
+ * f <= -1, add the inequalities from "info_j" that are valid for "info_i",
  * as well as the "extra" constraints, if any,
- * and check if the result is a subset of basic map "j".
+ * and check if the result is a subset of the basic map of "info_j".
  * To improve the chances of the subset relation being detected,
  * any variable that only attains a single integer value
- * in the tableau of "i" is first fixed to that value.
+ * in the tableau of "info_i" is first fixed to that value.
  * If the result is a subset, then we know that this result is exactly equal
- * to basic map "j" since all its constraints are valid for basic map "j".
- * By combining the valid constraints of "i" (all equalities and all
- * inequalities except "k"), the valid constraints of "j" and
+ * to the basic map of "info_j" since all its constraints are valid for
+ * that basic map.
+ * By combining the valid constraints of "info_i" (all equalities and all
+ * inequalities except "k"), the valid constraints of "info_j" and
  * the "extra" constraints, if any, we therefore
  * obtain a basic map that is equal to their union.
  * In this case, there is no need to perform a rollback of the tableau
@@ -801,60 +803,61 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
  *     |       ||__|	=>	|        __|
  *     |_______|		|_______/
  */
-static enum isl_change is_adj_ineq_extension_with_wraps(int i, int j, int k,
-	struct isl_coalesce_info *info, __isl_keep isl_mat *extra)
+static enum isl_change is_adj_ineq_extension_with_wraps(
+	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j,
+	int k, __isl_keep isl_mat *extra)
 {
 	struct isl_tab_undo *snap;
 	isl_size n_eq_i, n_ineq_j, n_extra;
-	isl_size total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	isl_stat r;
 	isl_bool super;
 
 	if (total < 0)
 		return isl_change_error;
 
-	n_eq_i = isl_basic_map_n_equality(info[i].bmap);
-	n_ineq_j = isl_basic_map_n_inequality(info[j].bmap);
+	n_eq_i = isl_basic_map_n_equality(info_i->bmap);
+	n_ineq_j = isl_basic_map_n_inequality(info_j->bmap);
 	n_extra = isl_mat_rows(extra);
 	if (n_eq_i < 0 || n_ineq_j < 0 || n_extra < 0)
 		return isl_change_error;
 
-	if (isl_tab_extend_cons(info[i].tab, 1 + n_ineq_j + n_extra) < 0)
+	if (isl_tab_extend_cons(info_i->tab, 1 + n_ineq_j + n_extra) < 0)
 		return isl_change_error;
 
-	snap = isl_tab_snap(info[i].tab);
+	snap = isl_tab_snap(info_i->tab);
 
-	if (isl_tab_unrestrict(info[i].tab, n_eq_i + k) < 0)
+	if (isl_tab_unrestrict(info_i->tab, n_eq_i + k) < 0)
 		return isl_change_error;
 
-	isl_seq_neg(info[i].bmap->ineq[k], info[i].bmap->ineq[k], 1 + total);
-	isl_int_sub_ui(info[i].bmap->ineq[k][0], info[i].bmap->ineq[k][0], 1);
-	r = isl_tab_add_ineq(info[i].tab, info[i].bmap->ineq[k]);
-	isl_seq_neg(info[i].bmap->ineq[k], info[i].bmap->ineq[k], 1 + total);
-	isl_int_sub_ui(info[i].bmap->ineq[k][0], info[i].bmap->ineq[k][0], 1);
+	isl_seq_neg(info_i->bmap->ineq[k], info_i->bmap->ineq[k], 1 + total);
+	isl_int_sub_ui(info_i->bmap->ineq[k][0], info_i->bmap->ineq[k][0], 1);
+	r = isl_tab_add_ineq(info_i->tab, info_i->bmap->ineq[k]);
+	isl_seq_neg(info_i->bmap->ineq[k], info_i->bmap->ineq[k], 1 + total);
+	isl_int_sub_ui(info_i->bmap->ineq[k][0], info_i->bmap->ineq[k][0], 1);
 	if (r < 0)
 		return isl_change_error;
 
 	for (k = 0; k < n_ineq_j; ++k) {
-		if (info[j].ineq[k] != STATUS_VALID)
+		if (info_j->ineq[k] != STATUS_VALID)
 			continue;
-		if (isl_tab_add_ineq(info[i].tab, info[j].bmap->ineq[k]) < 0)
+		if (isl_tab_add_ineq(info_i->tab, info_j->bmap->ineq[k]) < 0)
 			return isl_change_error;
 	}
 	for (k = 0; k < n_extra; ++k) {
-		if (isl_tab_add_ineq(info[i].tab, extra->row[k]) < 0)
+		if (isl_tab_add_ineq(info_i->tab, extra->row[k]) < 0)
 			return isl_change_error;
 	}
-	if (isl_tab_detect_constants(info[i].tab) < 0)
+	if (isl_tab_detect_constants(info_i->tab) < 0)
 		return isl_change_error;
 
-	super = contains(&info[j], info[i].tab);
+	super = contains(info_j, info_i->tab);
 	if (super < 0)
 		return isl_change_error;
 	if (super)
-		return fuse(&info[i], &info[j], extra, 0, 0);
+		return fuse(info_i, info_j, extra, 0, 0);
 
-	if (isl_tab_rollback(info[i].tab, snap) < 0)
+	if (isl_tab_rollback(info_i->tab, snap) < 0)
 		return isl_change_error;
 
 	return isl_change_none;
@@ -1720,7 +1723,8 @@ static enum isl_change is_adj_ineq_extension(int i, int j,
 	if (r < 0)
 		goto error;
 
-	change = is_adj_ineq_extension_with_wraps(i, j, k, info, wraps.mat);
+	change = is_adj_ineq_extension_with_wraps(&info[i], &info[j], k,
+								wraps.mat);
 
 	wraps_free(&wraps);
 	isl_vec_free(bound);
