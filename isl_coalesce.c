@@ -2544,7 +2544,7 @@ static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  * The two basic maps are assumed to live in the same local space.
- * The "eq" and "ineq" fields of info[i] and info[j] are assumed
+ * The "eq" and "ineq" fields of "info_i" and "info_j" are assumed
  * to have been initialized by the caller, either to NULL or
  * to valid information.
  *
@@ -2624,68 +2624,68 @@ static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
  * corresponding to the basic maps.  When the basic maps are dropped
  * or combined, the tableaus are modified accordingly.
  */
-static enum isl_change coalesce_local_pair_reuse(int i, int j,
-	struct isl_coalesce_info *info)
+static enum isl_change coalesce_local_pair_reuse(
+	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j)
 {
 	enum isl_change change = isl_change_none;
 
-	if (set_ineq_status_in(&info[i], info[j].tab) < 0)
+	if (set_ineq_status_in(info_i, info_j->tab) < 0)
 		goto error;
-	if (any_ineq(&info[i], STATUS_SEPARATE))
+	if (any_ineq(info_i, STATUS_SEPARATE))
 		goto done;
 
-	if (set_ineq_status_in(&info[j], info[i].tab) < 0)
+	if (set_ineq_status_in(info_j, info_i->tab) < 0)
 		goto error;
-	if (any_ineq(&info[j], STATUS_SEPARATE))
+	if (any_ineq(info_j, STATUS_SEPARATE))
 		goto done;
 
-	if (set_eq_status_in(&info[i], info[j].tab) < 0)
+	if (set_eq_status_in(info_i, info_j->tab) < 0)
 		goto error;
-	if (set_eq_status_in(&info[j], info[i].tab) < 0)
+	if (set_eq_status_in(info_j, info_i->tab) < 0)
 		goto error;
 
-	if (any_eq(&info[i], STATUS_SEPARATE))
-		return separating_equality(&info[i], &info[j]);
-	if (any_eq(&info[j], STATUS_SEPARATE))
-		return separating_equality(&info[j], &info[i]);
+	if (any_eq(info_i, STATUS_SEPARATE))
+		return separating_equality(info_i, info_j);
+	if (any_eq(info_j, STATUS_SEPARATE))
+		return separating_equality(info_j, info_i);
 
-	if (all(info[i].eq, 2 * info[i].bmap->n_eq, STATUS_VALID) &&
-	    all(info[i].ineq, info[i].bmap->n_ineq, STATUS_VALID)) {
-		drop(&info[j]);
+	if (all(info_i->eq, 2 * info_i->bmap->n_eq, STATUS_VALID) &&
+	    all(info_i->ineq, info_i->bmap->n_ineq, STATUS_VALID)) {
+		drop(info_j);
 		change = isl_change_drop_second;
-	} else if (all(info[j].eq, 2 * info[j].bmap->n_eq, STATUS_VALID) &&
-		   all(info[j].ineq, info[j].bmap->n_ineq, STATUS_VALID)) {
-		drop(&info[i]);
+	} else if (all(info_j->eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
+		   all(info_j->ineq, info_j->bmap->n_ineq, STATUS_VALID)) {
+		drop(info_i);
 		change = isl_change_drop_first;
-	} else if (any_eq(&info[i], STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(&info[i], &info[j]);
-	} else if (any_eq(&info[j], STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(&info[j], &info[i]);
-	} else if (any_eq(&info[i], STATUS_ADJ_INEQ) ||
-		   any_eq(&info[j], STATUS_ADJ_INEQ)) {
-		change = check_adj_eq(&info[i], &info[j]);
-	} else if (any_ineq(&info[i], STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(&info[i], &info[j]);
-	} else if (any_ineq(&info[j], STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(&info[j], &info[i]);
-	} else if (any_ineq(&info[i], STATUS_ADJ_INEQ) ||
-		   any_ineq(&info[j], STATUS_ADJ_INEQ)) {
-		change = check_adj_ineq(&info[i], &info[j]);
+	} else if (any_eq(info_i, STATUS_ADJ_EQ)) {
+		change = check_eq_adj_eq(info_i, info_j);
+	} else if (any_eq(info_j, STATUS_ADJ_EQ)) {
+		change = check_eq_adj_eq(info_j, info_i);
+	} else if (any_eq(info_i, STATUS_ADJ_INEQ) ||
+		   any_eq(info_j, STATUS_ADJ_INEQ)) {
+		change = check_adj_eq(info_i, info_j);
+	} else if (any_ineq(info_i, STATUS_ADJ_EQ)) {
+		change = check_ineq_adj_eq(info_i, info_j);
+	} else if (any_ineq(info_j, STATUS_ADJ_EQ)) {
+		change = check_ineq_adj_eq(info_j, info_i);
+	} else if (any_ineq(info_i, STATUS_ADJ_INEQ) ||
+		   any_ineq(info_j, STATUS_ADJ_INEQ)) {
+		change = check_adj_ineq(info_i, info_j);
 	} else {
-		if (!any_eq(&info[i], STATUS_CUT) &&
-		    !any_eq(&info[j], STATUS_CUT))
-			change = check_facets(&info[i], &info[j]);
+		if (!any_eq(info_i, STATUS_CUT) &&
+		    !any_eq(info_j, STATUS_CUT))
+			change = check_facets(info_i, info_j);
 		if (change == isl_change_none)
-			change = check_wrap(&info[i], &info[j]);
+			change = check_wrap(info_i, info_j);
 	}
 
 done:
-	clear_status(&info[i]);
-	clear_status(&info[j]);
+	clear_status(info_i);
+	clear_status(info_j);
 	return change;
 error:
-	clear_status(&info[i]);
-	clear_status(&info[j]);
+	clear_status(info_i);
+	clear_status(info_j);
 	return isl_change_error;
 }
 
@@ -2701,7 +2701,7 @@ static enum isl_change coalesce_local_pair(int i, int j,
 {
 	init_status(&info[i]);
 	init_status(&info[j]);
-	return coalesce_local_pair_reuse(i, j, info);
+	return coalesce_local_pair_reuse(&info[i], &info[j]);
 }
 
 /* Shift the integer division at position "div" of the basic map
@@ -3393,7 +3393,7 @@ static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
 
 	init_status(&info[j]);
 	if (change == isl_change_none)
-		change = coalesce_local_pair_reuse(i, j, info);
+		change = coalesce_local_pair_reuse(&info[i], &info[j]);
 	else
 		clear_status(&info[i]);
 	if (change != isl_change_none && change != isl_change_drop_second) {
