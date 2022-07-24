@@ -1924,49 +1924,51 @@ static isl_stat wrap_in_facet(struct isl_wraps *wraps, int w,
 	return isl_stat_ok;
 }
 
-/* Given a pair of basic maps i and j such that j sticks out
- * of i at n cut constraints, each time by at most one,
+/* Given a pair of basic maps corresponding to "info_i" and "info_j"
+ * such that "info_j" sticks out
+ * of "info_i" at n cut constraints, each time by at most one,
  * try to compute wrapping constraints and replace the two
  * basic maps by a single basic map.
- * The other constraints of i are assumed to be valid for j.
- * "set_i" is the underlying set of basic map i.
+ * The other constraints of "info_i" are assumed to be valid for "info_j".
+ * "set_i" is the underlying set of the basic map of "info_i".
  * "wraps" has been initialized to be of the right size.
  *
- * For each cut constraint t(x) >= 0 of i, we add the relaxed version
+ * For each cut constraint t(x) >= 0 of "info_i", we add the relaxed version
  * t(x) + 1 >= 0, along with wrapping constraints for all constraints
- * of basic map j that bound the part of basic map j that sticks out
+ * of the basic map of "info_j" that bound the part of the basic map
+ * of "info_j" that sticks out
  * of the cut constraint.
  *
  * If any wrapping fails, i.e., if we cannot wrap to touch
  * the union, then we give up.
  * Otherwise, the pair of basic maps is replaced by their union.
  */
-static enum isl_change try_wrap_in_facets(int i, int j,
-	struct isl_coalesce_info *info, struct isl_wraps *wraps,
+static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, struct isl_wraps *wraps,
 	__isl_keep isl_set *set_i)
 {
 	int k, l, w;
 	isl_size total;
 	struct isl_tab_undo *snap;
 
-	total = isl_basic_map_dim(info[i].bmap, isl_dim_all);
+	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	if (total < 0)
 		return isl_change_error;
 
-	snap = isl_tab_snap(info[j].tab);
+	snap = isl_tab_snap(info_j->tab);
 
-	for (k = 0; k < info[i].bmap->n_eq; ++k) {
+	for (k = 0; k < info_i->bmap->n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
-			if (info[i].eq[2 * k + l] != STATUS_CUT)
+			if (info_i->eq[2 * k + l] != STATUS_CUT)
 				continue;
 			w = wraps->mat->n_row++;
 			if (l == 0)
 				isl_seq_neg(wraps->mat->row[w],
-					    info[i].bmap->eq[k], 1 + total);
+					    info_i->bmap->eq[k], 1 + total);
 			else
 				isl_seq_cpy(wraps->mat->row[w],
-					    info[i].bmap->eq[k], 1 + total);
-			if (wrap_in_facet(wraps, w, &info[j], set_i, snap) < 0)
+					    info_i->bmap->eq[k], 1 + total);
+			if (wrap_in_facet(wraps, w, info_j, set_i, snap) < 0)
 				return isl_change_error;
 
 			if (wraps->failed)
@@ -1974,20 +1976,20 @@ static enum isl_change try_wrap_in_facets(int i, int j,
 		}
 	}
 
-	for (k = 0; k < info[i].bmap->n_ineq; ++k) {
-		if (info[i].ineq[k] != STATUS_CUT)
+	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
+		if (info_i->ineq[k] != STATUS_CUT)
 			continue;
 		w = wraps->mat->n_row++;
 		isl_seq_cpy(wraps->mat->row[w],
-			    info[i].bmap->ineq[k], 1 + total);
-		if (wrap_in_facet(wraps, w, &info[j], set_i, snap) < 0)
+			    info_i->bmap->ineq[k], 1 + total);
+		if (wrap_in_facet(wraps, w, info_j, set_i, snap) < 0)
 			return isl_change_error;
 
 		if (wraps->failed)
 			return isl_change_none;
 	}
 
-	return fuse(&info[i], &info[j], wraps->mat, 0, 1);
+	return fuse(info_i, info_j, wraps->mat, 0, 1);
 }
 
 /* Given a pair of basic maps i and j such that j sticks out
@@ -2028,7 +2030,7 @@ static enum isl_change wrap_in_facets(int i, int j, int n,
 	if (!set_i)
 		goto error;
 
-	change = try_wrap_in_facets(i, j, info, &wraps, set_i);
+	change = try_wrap_in_facets(&info[i], &info[j], &wraps, set_i);
 
 	wraps_free(&wraps);
 	isl_set_free(set_i);
