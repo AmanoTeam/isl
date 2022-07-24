@@ -2183,19 +2183,20 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
 	return wrap_in_facets(info_i, info_j, n);
 }
 
-/* Check if either i or j has only cut constraints that can
+/* Check if either "info_i" or "info_j" has only cut constraints that can
  * be used to wrap in (a facet of) the other basic map.
  * if so, replace the pair by their union.
  */
-static enum isl_change check_wrap(int i, int j, struct isl_coalesce_info *info)
+static enum isl_change check_wrap(struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	enum isl_change change = isl_change_none;
 
-	change = can_wrap_in_set(&info[i], &info[j]);
+	change = can_wrap_in_set(info_i, info_j);
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_set(&info[j], &info[i]);
+	change = can_wrap_in_set(info_j, info_i);
 	return change;
 }
 
@@ -2675,7 +2676,7 @@ static enum isl_change coalesce_local_pair_reuse(int i, int j,
 		    !any_eq(&info[j], STATUS_CUT))
 			change = check_facets(&info[i], &info[j]);
 		if (change == isl_change_none)
-			change = check_wrap(i, j, info);
+			change = check_wrap(&info[i], &info[j]);
 	}
 
 done:
