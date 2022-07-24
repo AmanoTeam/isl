@@ -3409,38 +3409,39 @@ static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
 	return change;
 }
 
-/* Check if the union of "bmap" and the basic map represented by info[j]
+/* Check if the union of "bmap" and the basic map represented by "info_j"
  * can be represented by a single basic map,
- * after expanding the divs of "bmap" to match those of info[j].
+ * after expanding the divs of "bmap" to match those of "info_j".
  * If so, replace the pair by the single basic map and return
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  *
  * In particular, check if the expanded "bmap" contains the basic map
- * represented by the tableau info[j].tab.
+ * represented by the tableau info_j->tab.
  * The expansion is performed using the divs "div" and expansion "exp"
  * computed by the caller.
  * Then we check if all constraints of the expanded "bmap" are valid for
- * info[j].tab.
+ * info_j->tab.
  *
- * If "i" is not equal to -1, then "bmap" is equal to info[i].bmap.
- * In this case, the positions of the constraints of info[i].bmap
- * with respect to the basic map represented by info[j] are stored
- * in info[i].
+ * If "info_i" is not equal to NULL, then "bmap" is equal to info_i->bmap.
+ * In this case, the positions of the constraints of info_i->bmap
+ * with respect to the basic map represented by "info_j" are stored
+ * in "info_i".
  *
  * If the expanded "bmap" does not contain the basic map
- * represented by the tableau info[j].tab and if "i" is not -1,
- * i.e., if the original "bmap" is info[i].bmap, then expand info[i].tab
+ * represented by the tableau info_j->tab and if "info_i" is not NULL,
+ * i.e., if the original "bmap" is info_i->bmap, then expand info_i->tab
  * as well and check if that results in coalescing.
  */
 static enum isl_change coalesce_with_expanded_divs(
-	__isl_keep isl_basic_map *bmap, int i, int j,
-	struct isl_coalesce_info *info, __isl_keep isl_mat *div, int *exp)
+	__isl_keep isl_basic_map *bmap, struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j, __isl_keep isl_mat *div, int *exp)
 {
 	enum isl_change change = isl_change_none;
-	struct isl_coalesce_info info_local, *info_i;
+	struct isl_coalesce_info info_local;
 
-	info_i = i >= 0 ? &info[i] : &info_local;
+	if (!info_i)
+		info_i = &info_local;
 	init_status(info_i);
 	bmap = isl_basic_map_copy(bmap);
 	bmap = isl_basic_map_expand_divs(bmap, isl_mat_copy(div), exp);
@@ -3450,25 +3451,24 @@ static enum isl_change coalesce_with_expanded_divs(
 		goto error;
 
 	info_local.bmap = bmap;
-	if (set_bmap_eq_status_in(info_i, bmap, info[j].tab) < 0)
+	if (set_bmap_eq_status_in(info_i, bmap, info_j->tab) < 0)
 		goto error;
 	if (any_eq(info_i, STATUS_SEPARATE))
 		goto done;
 
-	if (set_bmap_ineq_status_in(info_i, bmap, NULL, info[j].tab) < 0)
+	if (set_bmap_ineq_status_in(info_i, bmap, NULL, info_j->tab) < 0)
 		goto error;
 	if (any_ineq(info_i, STATUS_SEPARATE))
 		goto done;
 
 	if (all(info_i->eq, 2 * bmap->n_eq, STATUS_VALID) &&
 	    all(info_i->ineq, bmap->n_ineq, STATUS_VALID)) {
-		drop(&info[j]);
+		drop(info_j);
 		change = isl_change_drop_second;
 	}
 
-	if (change == isl_change_none && i != -1)
-		return coalesce_expand_tab_divs(bmap, &info[i], &info[j], div,
-						exp);
+	if (change == isl_change_none && info_i != &info_local)
+		return coalesce_expand_tab_divs(bmap, info_i, info_j, div, exp);
 
 done:
 	isl_basic_map_free(bmap);
@@ -3480,27 +3480,27 @@ error:
 	return isl_change_error;
 }
 
-/* Check if the union of "bmap_i" and the basic map represented by info[j]
+/* Check if the union of "bmap_i" and the basic map represented by "info_j"
  * can be represented by a single basic map,
- * after aligning the divs of "bmap_i" to match those of info[j].
+ * after aligning the divs of "bmap_i" to match those of "info_j".
  * If so, replace the pair by the single basic map and return
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  *
  * In particular, check if "bmap_i" contains the basic map represented by
- * info[j] after aligning the divs of "bmap_i" to those of info[j].
+ * "info_j" after aligning the divs of "bmap_i" to those of "info_j".
  * Note that this can only succeed if the number of divs of "bmap_i"
- * is smaller than (or equal to) the number of divs of info[j].
+ * is smaller than (or equal to) the number of divs of "info_j".
  *
  * We first check if the divs of "bmap_i" are all known and form a subset
- * of those of info[j].bmap.  If so, we pass control over to
+ * of those of info_j->bmap.  If so, we pass control over to
  * coalesce_with_expanded_divs.
  *
- * If "i" is not equal to -1, then "bmap_i" is equal to info[i].bmap.
+ * If "info_i" is not equal to NULL, then "bmap_i" is equal to info_i->bmap.
  */
 static enum isl_change coalesce_after_aligning_divs(
-	__isl_keep isl_basic_map *bmap_i, int i, int j,
-	struct isl_coalesce_info *info)
+	__isl_keep isl_basic_map *bmap_i, struct isl_coalesce_info *info_i,
+	struct isl_coalesce_info *info_j)
 {
 	isl_bool known;
 	isl_mat *div_i, *div_j, *div;
@@ -3518,7 +3518,7 @@ static enum isl_change coalesce_after_aligning_divs(
 	ctx = isl_basic_map_get_ctx(bmap_i);
 
 	div_i = isl_basic_map_get_divs(bmap_i);
-	div_j = isl_basic_map_get_divs(info[j].bmap);
+	div_j = isl_basic_map_get_divs(info_j->bmap);
 
 	if (!div_i || !div_j)
 		goto error;
@@ -3533,8 +3533,8 @@ static enum isl_change coalesce_after_aligning_divs(
 		goto error;
 
 	if (div->n_row == div_j->n_row)
-		change = coalesce_with_expanded_divs(bmap_i,
-							i, j, info, div, exp1);
+		change = coalesce_with_expanded_divs(bmap_i, info_i, info_j,
+							div, exp1);
 	else
 		change = isl_change_none;
 
@@ -3611,7 +3611,7 @@ static enum isl_change coalesce_subset_with_equalities(int i, int j,
 		return isl_change_none;
 	}
 
-	change = coalesce_after_aligning_divs(bmap_i, -1, j, info);
+	change = coalesce_after_aligning_divs(bmap_i, NULL, &info[j]);
 
 	isl_basic_map_free(bmap_i);
 
@@ -3639,12 +3639,14 @@ static enum isl_change coalesce_divs(int i, int j,
 	enum isl_change change = isl_change_none;
 
 	if (info[i].bmap->n_div < info[j].bmap->n_div)
-		change = coalesce_after_aligning_divs(info[i].bmap, i, j, info);
+		change = coalesce_after_aligning_divs(info[i].bmap,
+							&info[i], &info[j]);
 	if (change != isl_change_none)
 		return change;
 
 	if (info[j].bmap->n_div < info[i].bmap->n_div)
-		change = coalesce_after_aligning_divs(info[j].bmap, j, i, info);
+		change = coalesce_after_aligning_divs(info[j].bmap,
+							&info[j], &info[i]);
 	if (change != isl_change_none)
 		return invert_change(change);
 
