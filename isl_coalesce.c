@@ -724,29 +724,29 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
 	if (dim < 0)
 		return isl_bool_error;
 	for (k = 0; k < bmap->n_eq; ++k) {
-		int stat;
+		int res;
 		isl_seq_neg(bmap->eq[k], bmap->eq[k], 1 + dim);
-		stat = status_in(bmap->eq[k], tab);
+		res = status_in(bmap->eq[k], tab);
 		isl_seq_neg(bmap->eq[k], bmap->eq[k], 1 + dim);
-		if (stat < 0)
+		if (res < 0)
 			return isl_bool_error;
-		if (stat != STATUS_VALID)
+		if (res != STATUS_VALID)
 			return isl_bool_false;
-		stat = status_in(bmap->eq[k], tab);
-		if (stat < 0)
+		res = status_in(bmap->eq[k], tab);
+		if (res < 0)
 			return isl_bool_error;
-		if (stat != STATUS_VALID)
+		if (res != STATUS_VALID)
 			return isl_bool_false;
 	}
 
 	for (k = 0; k < bmap->n_ineq; ++k) {
-		int stat;
+		int res;
 		if (info->ineq[k] == STATUS_REDUNDANT)
 			continue;
-		stat = status_in(bmap->ineq[k], tab);
-		if (stat < 0)
+		res = status_in(bmap->ineq[k], tab);
+		if (res < 0)
 			return isl_bool_error;
-		if (stat != STATUS_VALID)
+		if (res != STATUS_VALID)
 			return isl_bool_false;
 	}
 	return isl_bool_true;
