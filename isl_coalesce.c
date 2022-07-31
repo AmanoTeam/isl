@@ -57,13 +57,6 @@
  * divisions that were not present in the input basic maps.  The basic
  * map should then be simplified such that we may be able to find
  * a definition among the constraints.
- *
- * "eq" and "ineq" are only set if we are currently trying to coalesce
- * this basic map with another basic map, in which case they represent
- * the position of the inequalities of this basic map with respect to
- * the other basic map.  The number of elements in the "eq" array
- * is twice the number of equalities in the "bmap", corresponding
- * to the two inequalities that make up each equality.
  */
 struct isl_coalesce_info {
 	isl_basic_map *bmap;
@@ -72,8 +65,27 @@ struct isl_coalesce_info {
 	int modified;
 	int removed;
 	int simplify;
+};
+
+/* The positions of the constraints of some basic map with respect to
+ * some other basic map.  The number of elements in the "eq" array
+ * is twice the number of equality constraints in the first basic map,
+ * corresponding to the two inequality constraints that make up
+ * each equality constraint.
+ */
+struct isl_coalesce_stat {
 	int *eq;
 	int *ineq;
+};
+
+/* Information associated to a basic map in a map
+ * that is to be coalesced by isl_map_coalesce ("info"), along with
+ * the positions of the constraints of this basic map (except when explicitly
+ * stated otherwise) with respect to some other basic map.
+ */
+struct isl_coalesce_info_stat {
+	struct isl_coalesce_info *info;
+	struct isl_coalesce_stat stat;
 };
 
 static int status_in(isl_int *ineq, struct isl_tab *tab)
@@ -90,16 +102,16 @@ static int status_in(isl_int *ineq, struct isl_tab *tab)
 	}
 }
 
-/* Set info->eq to the positions of the equality constraints of "bmap_i"
+/* Set stat->eq to the positions of the equality constraints of "bmap_i"
  * with respect to the basic map represented by "tab_j".
- * If info->eq has already been computed, then do not compute it again.
- * If there are no equality constraints, then leave info->eq unset (NULL).
+ * If stat->eq has already been computed, then do not compute it again.
+ * If there are no equality constraints, then leave stat->eq unset (NULL).
  * The resulting array has twice as many entries as the number
  * of equalities corresponding to the two inequalities to which
  * each equality corresponds.
  * Return isl_stat_error in case of failure.
  */
-static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_bmap_eq_status_in(struct isl_coalesce_stat *stat,
 	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_j)
 {
 	int k, l;
@@ -107,7 +119,7 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
 	isl_ctx *ctx;
 	isl_size dim;
 
-	if (info->eq)
+	if (stat->eq)
 		return isl_stat_ok;
 	dim = isl_basic_map_dim(bmap_i, isl_dim_all);
 	n_eq = isl_basic_map_n_equality(bmap_i);
@@ -117,15 +129,15 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
 		return isl_stat_ok;
 
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	info->eq = isl_calloc_array(ctx, int, 2 * n_eq);
-	if (!info->eq)
+	stat->eq = isl_calloc_array(ctx, int, 2 * n_eq);
+	if (!stat->eq)
 		return isl_stat_error;
 
 	for (k = 0; k < n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			isl_seq_neg(bmap_i->eq[k], bmap_i->eq[k], 1+dim);
-			info->eq[2 * k + l] = status_in(bmap_i->eq[k], tab_j);
-			if (info->eq[2 * k + l] == STATUS_ERROR)
+			stat->eq[2 * k + l] = status_in(bmap_i->eq[k], tab_j);
+			if (stat->eq[2 * k + l] == STATUS_ERROR)
 				return isl_stat_error;
 		}
 	}
@@ -133,14 +145,14 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
 	return isl_stat_ok;
 }
 
-/* Set info->ineq to the positions of the inequalities of "bmap_i"
+/* Set stat->ineq to the positions of the inequalities of "bmap_i"
  * (also represented by "tab_i", if not NULL)
  * with respect to the basic map represented by "tab_j".
- * If info->ineq has already been computed, then do not compute it again.
- * If there are no inequality constraints, then leave info->ineq unset (NULL).
+ * If stat->ineq has already been computed, then do not compute it again.
+ * If there are no inequality constraints, then leave stat->ineq unset (NULL).
  * Return isl_stat_error in case of failure.
  */
-static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_stat *stat,
 	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_i,
 	struct isl_tab *tab_j)
 {
@@ -148,7 +160,7 @@ static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
 	isl_size n_ineq;
 	isl_ctx *ctx;
 
-	if (info->ineq)
+	if (stat->ineq)
 		return isl_stat_ok;
 	n_ineq = isl_basic_map_n_inequality(bmap_i);
 	if (n_ineq < 0)
@@ -156,8 +168,8 @@ static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
 	if (n_ineq == 0)
 		return isl_stat_ok;
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	info->ineq = isl_calloc_array(ctx, int, n_ineq);
-	if (!info->ineq)
+	stat->ineq = isl_calloc_array(ctx, int, n_ineq);
+	if (!stat->ineq)
 		return isl_stat_error;
 
 	for (k = 0; k < n_ineq; ++k) {
@@ -168,13 +180,13 @@ static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
 		if (red < 0)
 			return isl_stat_error;
 		if (red) {
-			info->ineq[k] = STATUS_REDUNDANT;
+			stat->ineq[k] = STATUS_REDUNDANT;
 			continue;
 		}
-		info->ineq[k] = status_in(bmap_i->ineq[k], tab_j);
-		if (info->ineq[k] == STATUS_ERROR)
+		stat->ineq[k] = status_in(bmap_i->ineq[k], tab_j);
+		if (stat->ineq[k] == STATUS_ERROR)
 			return isl_stat_error;
-		if (info->ineq[k] == STATUS_SEPARATE)
+		if (stat->ineq[k] == STATUS_SEPARATE)
 			break;
 	}
 
@@ -229,104 +241,104 @@ static int all(int *con, unsigned len, int status)
 }
 
 /* Is there any (half of an) equality constraint in the description
- * of the basic map represented by "info" that
+ * of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map?
  */
-static int any_eq(struct isl_coalesce_info *info, int status)
+static int any_eq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_eq;
 
-	n_eq = isl_basic_map_n_equality(info->bmap);
-	return any(info->eq, 2 * n_eq, status);
+	n_eq = isl_basic_map_n_equality(stat->info->bmap);
+	return any(stat->stat.eq, 2 * n_eq, status);
 }
 
 /* Is there any inequality constraint in the description
- * of the basic map represented by "info" that
+ * of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map?
  */
-static int any_ineq(struct isl_coalesce_info *info, int status)
+static int any_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_ineq;
 
-	n_ineq = isl_basic_map_n_inequality(info->bmap);
-	return any(info->ineq, n_ineq, status);
+	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
+	return any(stat->stat.ineq, n_ineq, status);
 }
 
 /* Return the position of the first half on an equality constraint
- * in the description of the basic map represented by "info" that
+ * in the description of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map.
  * The returned value is twice the position of the equality constraint
  * plus zero for the negative half and plus one for the positive half.
  * Return -1 if there is no such entry.
  */
-static int find_eq(struct isl_coalesce_info *info, int status)
+static int find_eq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_eq;
 
-	n_eq = isl_basic_map_n_equality(info->bmap);
-	return find(info->eq, 2 * n_eq, status);
+	n_eq = isl_basic_map_n_equality(stat->info->bmap);
+	return find(stat->stat.eq, 2 * n_eq, status);
 }
 
 /* Return the position of the first inequality constraint in the description
- * of the basic map represented by "info" that
+ * of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map.
  * Return -1 if there is no such entry.
  */
-static int find_ineq(struct isl_coalesce_info *info, int status)
+static int find_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_ineq;
 
-	n_ineq = isl_basic_map_n_inequality(info->bmap);
-	return find(info->ineq, n_ineq, status);
+	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
+	return find(stat->stat.ineq, n_ineq, status);
 }
 
 /* Return the number of (halves of) equality constraints in the description
- * of the basic map represented by "info" that
+ * of the basic map represented by "stat" that
  * have position "status" with respect to the other basic map.
  */
-static int count_eq(struct isl_coalesce_info *info, int status)
+static int count_eq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_eq;
 
-	n_eq = isl_basic_map_n_equality(info->bmap);
-	return count(info->eq, 2 * n_eq, status);
+	n_eq = isl_basic_map_n_equality(stat->info->bmap);
+	return count(stat->stat.eq, 2 * n_eq, status);
 }
 
 /* Return the number of inequality constraints in the description
- * of the basic map represented by "info" that
+ * of the basic map represented by "stat" that
  * have position "status" with respect to the other basic map.
  */
-static int count_ineq(struct isl_coalesce_info *info, int status)
+static int count_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
 	isl_size n_ineq;
 
-	n_ineq = isl_basic_map_n_inequality(info->bmap);
-	return count(info->ineq, n_ineq, status);
+	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
+	return count(stat->stat.ineq, n_ineq, status);
 }
 
-/* Are all non-redundant constraints of the basic map represented by "info"
+/* Are all non-redundant constraints of the basic map represented by "stat"
  * either valid or cut constraints with respect to the other basic map?
  */
-static int all_valid_or_cut(struct isl_coalesce_info *info)
+static int all_valid_or_cut(struct isl_coalesce_info_stat *stat)
 {
 	int i;
 
-	for (i = 0; i < 2 * info->bmap->n_eq; ++i) {
-		if (info->eq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < 2 * stat->info->bmap->n_eq; ++i) {
+		if (stat->stat.eq[i] == STATUS_REDUNDANT)
 			continue;
-		if (info->eq[i] == STATUS_VALID)
+		if (stat->stat.eq[i] == STATUS_VALID)
 			continue;
-		if (info->eq[i] == STATUS_CUT)
+		if (stat->stat.eq[i] == STATUS_CUT)
 			continue;
 		return 0;
 	}
 
-	for (i = 0; i < info->bmap->n_ineq; ++i) {
-		if (info->ineq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < stat->info->bmap->n_ineq; ++i) {
+		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
 			continue;
-		if (info->ineq[i] == STATUS_VALID)
+		if (stat->stat.ineq[i] == STATUS_VALID)
 			continue;
-		if (info->ineq[i] == STATUS_CUT)
+		if (stat->stat.ineq[i] == STATUS_CUT)
 			continue;
 		return 0;
 	}
@@ -443,33 +455,34 @@ static enum isl_change invert_change(enum isl_change change)
 	return isl_change_error;
 }
 
-/* Add the valid constraints of the basic map represented by "info"
+/* Add the valid constraints of the basic map represented by "stat"
  * to "bmap".  "len" is the size of the constraints.
  * If only one of the pair of inequalities that make up an equality
  * is valid, then add that inequality.
  */
 static __isl_give isl_basic_map *add_valid_constraints(
-	__isl_take isl_basic_map *bmap, struct isl_coalesce_info *info,
+	__isl_take isl_basic_map *bmap, struct isl_coalesce_info_stat *stat,
 	unsigned len)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int k, l;
 
 	if (!bmap)
 		return NULL;
 
 	for (k = 0; k < info->bmap->n_eq; ++k) {
-		if (info->eq[2 * k] == STATUS_VALID &&
-		    info->eq[2 * k + 1] == STATUS_VALID) {
+		if (stat->stat.eq[2 * k] == STATUS_VALID &&
+		    stat->stat.eq[2 * k + 1] == STATUS_VALID) {
 			l = isl_basic_map_alloc_equality(bmap);
 			if (l < 0)
 				return isl_basic_map_free(bmap);
 			isl_seq_cpy(bmap->eq[l], info->bmap->eq[k], len);
-		} else if (info->eq[2 * k] == STATUS_VALID) {
+		} else if (stat->stat.eq[2 * k] == STATUS_VALID) {
 			l = isl_basic_map_alloc_inequality(bmap);
 			if (l < 0)
 				return isl_basic_map_free(bmap);
 			isl_seq_neg(bmap->ineq[l], info->bmap->eq[k], len);
-		} else if (info->eq[2 * k + 1] == STATUS_VALID) {
+		} else if (stat->stat.eq[2 * k + 1] == STATUS_VALID) {
 			l = isl_basic_map_alloc_inequality(bmap);
 			if (l < 0)
 				return isl_basic_map_free(bmap);
@@ -478,7 +491,7 @@ static __isl_give isl_basic_map *add_valid_constraints(
 	}
 
 	for (k = 0; k < info->bmap->n_ineq; ++k) {
-		if (info->ineq[k] != STATUS_VALID)
+		if (stat->stat.ineq[k] != STATUS_VALID)
 			continue;
 		l = isl_basic_map_alloc_inequality(bmap);
 		if (l < 0)
@@ -517,12 +530,12 @@ static isl_bool number_of_constraints_increases(
 	return isl_bool_ok(n_new > n_old);
 }
 
-/* Replace the pair of basic maps of "info_i" and "info_j" by
+/* Replace the pair of basic maps of "stat_i" and "stat_j" by
  * the basic map bounded
  * by the valid constraints in both basic maps and the constraints
  * in extra (if not NULL).
  * Place the fused basic map in the position that is the smallest
- * of "info_i" and "info_j".
+ * of stat_i->info and stat_j->info.
  *
  * If "detect_equalities" is set, then look for equalities encoded
  * as pairs of inequalities.
@@ -545,10 +558,12 @@ static isl_bool number_of_constraints_increases(
  * to improve the detection of adjacent constraints
  * with respect to other basic maps.
  */
-static enum isl_change fuse(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j,
+static enum isl_change fuse(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j,
 	__isl_keep isl_mat *extra, int detect_equalities, int check_number)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k, l;
 	struct isl_basic_map *fused = NULL;
 	struct isl_tab *fused_tab = NULL;
@@ -561,15 +576,15 @@ static enum isl_change fuse(struct isl_coalesce_info *info_i,
 	if (total < 0)
 		return isl_change_error;
 	if (info_j < info_i)
-		return fuse(info_j, info_i, extra, detect_equalities,
+		return fuse(stat_j, stat_i, extra, detect_equalities,
 				check_number);
 
 	n_eq = info_i->bmap->n_eq + info_j->bmap->n_eq;
 	n_ineq = info_i->bmap->n_ineq + info_j->bmap->n_ineq;
 	fused = isl_basic_map_alloc_space(isl_space_copy(info_i->bmap->dim),
 		    info_i->bmap->n_div, n_eq, n_eq + n_ineq + extra_rows);
-	fused = add_valid_constraints(fused, info_i, 1 + total);
-	fused = add_valid_constraints(fused, info_j, 1 + total);
+	fused = add_valid_constraints(fused, stat_i, 1 + total);
+	fused = add_valid_constraints(fused, stat_j, 1 + total);
 	if (!fused)
 		goto error;
 	if (ISL_F_ISSET(info_i->bmap, ISL_BASIC_MAP_RATIONAL) &&
@@ -637,18 +652,18 @@ error:
 	return isl_change_error;
 }
 
-/* Given a pair of basic maps corresponding to "info_i" and "info_j"
+/* Given a pair of basic maps corresponding to "stat_i" and "stat_j"
  * such that all constraints are either
  * "valid" or "cut", check if the facets corresponding to the "cut"
- * constraints of "info_i" lie entirely within the basic map of "info_j".
+ * constraints of "stat_i" lie entirely within the basic map of "stat_j".
  * If so, replace the pair by the basic map consisting of the valid
  * constraints in both basic maps.
- * Checking whether the facet lies entirely within the basic map of "info_j"
- * is performed by checking whether the constraints of the basic map of "info_j"
+ * Checking whether the facet lies entirely within the basic map of "stat_j"
+ * is performed by checking whether the constraints of the basic map of "stat_j"
  * are valid for the facet.  These tests are performed on a rational
  * tableau to avoid the theoretical possibility that a constraint
  * that was considered to be a cut constraint for the entire basic map
- * of "info_i"
+ * of "stat_i"
  * happens to be considered to be a valid constraint for the facet,
  * even though it cuts off the same rational points.
  *
@@ -668,9 +683,11 @@ error:
  * In case F is a facet of A rather than B, then we can apply the
  * above reasoning to find a facet of B separating x from A \cup B first.
  */
-static enum isl_change check_facets(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_facets(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k, l;
 	struct isl_tab_undo *snap, *snap2;
 
@@ -680,13 +697,13 @@ static enum isl_change check_facets(struct isl_coalesce_info *info_i,
 	snap2 = isl_tab_snap(info_i->tab);
 
 	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
-		if (info_i->ineq[k] != STATUS_CUT)
+		if (stat_i->stat.ineq[k] != STATUS_CUT)
 			continue;
 		if (isl_tab_ineq_select_facet(info_i->tab, k) < 0)
 			return isl_change_error;
 		for (l = 0; l < info_j->bmap->n_ineq; ++l) {
 			int stat;
-			if (info_j->ineq[l] != STATUS_CUT)
+			if (stat_j->stat.ineq[l] != STATUS_CUT)
 				continue;
 			stat = status_in(info_j->bmap->ineq[l], info_i->tab);
 			if (stat < 0)
@@ -705,17 +722,19 @@ static enum isl_change check_facets(struct isl_coalesce_info *info_i,
 			return isl_change_error;
 		return isl_change_none;
 	}
-	return fuse(info_i, info_j, NULL, 0, 0);
+	return fuse(stat_i, stat_j, NULL, 0, 0);
 }
 
-/* Check if info->bmap contains the basic map represented
+/* Check if stat->info->bmap contains the basic map represented
  * by the tableau "tab".
  * For each equality, we check both the constraint itself
  * (as an inequality) and its negation.  Make sure the
  * equality is returned to its original state before returning.
  */
-static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
+static isl_bool contains(struct isl_coalesce_info_stat *stat,
+	struct isl_tab *tab)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int k;
 	isl_size dim;
 	isl_basic_map *bmap = info->bmap;
@@ -741,7 +760,7 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
 
 	for (k = 0; k < bmap->n_ineq; ++k) {
 		int res;
-		if (info->ineq[k] == STATUS_REDUNDANT)
+		if (stat->stat.ineq[k] == STATUS_REDUNDANT)
 			continue;
 		res = status_in(bmap->ineq[k], tab);
 		if (res < 0)
@@ -752,32 +771,32 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
 	return isl_bool_true;
 }
 
-/* The basic map of "info_i" has an inequality "k" that is adjacent
- * to some inequality of the basic map of "info_j".  All the other inequalities
- * are valid for the basic map of "info_j".
+/* The basic map of "stat_i" has an inequality "k" that is adjacent
+ * to some inequality of the basic map of "stat_j".  All the other inequalities
+ * are valid for the basic map of "stat_j".
  * If not NULL, then "extra" contains extra wrapping constraints that are valid
  * for both basic maps.
- * Check if the basic map of "info_j" forms an extension of that of "info_i",
+ * Check if the basic map of "stat_j" forms an extension of that of "stat_i",
  * taking into account the extra constraints, if any.
  *
  * Note that this function is only called if some of the equalities or
- * inequalities of the basic map of "info_j" do cut that of "info_i".
+ * inequalities of the basic map of "stat_j" do cut that of "stat_i".
  * The function is
  * correct even if there are no such cut constraints, but in that case
  * the additional checks performed by this function are overkill.
  *
  * In particular, we replace constraint k, say f >= 0, by constraint
- * f <= -1, add the inequalities from "info_j" that are valid for "info_i",
+ * f <= -1, add the inequalities from "stat_j" that are valid for "stat_i",
  * as well as the "extra" constraints, if any,
- * and check if the result is a subset of the basic map of "info_j".
+ * and check if the result is a subset of the basic map of "stat_j".
  * To improve the chances of the subset relation being detected,
  * any variable that only attains a single integer value
- * in the tableau of "info_i" is first fixed to that value.
+ * in the tableau of "stat_i" is first fixed to that value.
  * If the result is a subset, then we know that this result is exactly equal
- * to the basic map of "info_j" since all its constraints are valid for
+ * to the basic map of "stat_j" since all its constraints are valid for
  * that basic map.
- * By combining the valid constraints of "info_i" (all equalities and all
- * inequalities except "k"), the valid constraints of "info_j" and
+ * By combining the valid constraints of "stat_i" (all equalities and all
+ * inequalities except "k"), the valid constraints of "stat_j" and
  * the "extra" constraints, if any, we therefore
  * obtain a basic map that is equal to their union.
  * In this case, there is no need to perform a rollback of the tableau
@@ -806,9 +825,12 @@ static isl_bool contains(struct isl_coalesce_info *info, struct isl_tab *tab)
  *     |_______|		|_______/
  */
 static enum isl_change is_adj_ineq_extension_with_wraps(
-	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j,
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j,
 	int k, __isl_keep isl_mat *extra)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	struct isl_tab_undo *snap;
 	isl_size n_eq_i, n_ineq_j, n_extra;
 	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
@@ -841,7 +863,7 @@ static enum isl_change is_adj_ineq_extension_with_wraps(
 		return isl_change_error;
 
 	for (k = 0; k < n_ineq_j; ++k) {
-		if (info_j->ineq[k] != STATUS_VALID)
+		if (stat_j->stat.ineq[k] != STATUS_VALID)
 			continue;
 		if (isl_tab_add_ineq(info_i->tab, info_j->bmap->ineq[k]) < 0)
 			return isl_change_error;
@@ -853,11 +875,11 @@ static enum isl_change is_adj_ineq_extension_with_wraps(
 	if (isl_tab_detect_constants(info_i->tab) < 0)
 		return isl_change_error;
 
-	super = contains(info_j, info_i->tab);
+	super = contains(stat_j, info_i->tab);
 	if (super < 0)
 		return isl_change_error;
 	if (super)
-		return fuse(info_i, info_j, extra, 0, 0);
+		return fuse(stat_i, stat_j, extra, 0, 0);
 
 	if (isl_tab_rollback(info_i->tab, snap) < 0)
 		return isl_change_error;
@@ -979,17 +1001,17 @@ static __isl_give isl_vec *try_tightening(struct isl_coalesce_info *info,
 }
 
 /* Tighten the (non-redundant) constraints on the facet represented
- * by info->tab.
- * In particular, on input, info->tab represents the result
- * of relaxing the "n" inequality constraints of info->bmap in "relaxed"
+ * by stat->info->tab.
+ * In particular, on input, stat->info->tab represents the result
+ * of relaxing the "n" inequality constraints of stat->info->bmap in "relaxed"
  * by one, i.e., replacing f_i >= 0 by f_i + 1 >= 0, and then
  * replacing the one at index "l" by the corresponding equality,
  * i.e., f_k + 1 = 0, with k = relaxed[l].
  *
  * Compute a variable compression from the equality constraint f_k + 1 = 0
- * and use it to tighten the other constraints of info->bmap
+ * and use it to tighten the other constraints of stat->info->bmap
  * (that is, all constraints that have not been relaxed),
- * updating info->tab (and leaving info->bmap untouched).
+ * updating stat->info->tab (and leaving stat->info->bmap untouched).
  * The compression handles essentially two cases, one where a variable
  * is assigned a fixed value and can therefore be eliminated, and one
  * where one variable is a shifted multiple of some other variable and
@@ -1000,7 +1022,7 @@ static __isl_give isl_vec *try_tightening(struct isl_coalesce_info *info,
  * After compression, some of the constraints may have coefficients
  * with a common divisor.  If this divisor does not divide the constant
  * term, then the constraint can be tightened.
- * The tightening is performed on the tableau info->tab by introducing
+ * The tightening is performed on the tableau stat->info->tab by introducing
  * extra (temporary) constraints.
  *
  * Only constraints that are possibly affected by the compression are
@@ -1015,9 +1037,10 @@ static __isl_give isl_vec *try_tightening(struct isl_coalesce_info *info,
  * These constraints will be ignored in the fused result, so
  * the fusion detection should not exploit them.
  */
-static isl_stat tighten_on_relaxed_facet(struct isl_coalesce_info *info,
+static isl_stat tighten_on_relaxed_facet(struct isl_coalesce_info_stat *stat,
 	int n, int *relaxed, int l)
 {
+	struct isl_coalesce_info *info = stat->info;
 	isl_size total;
 	isl_ctx *ctx;
 	isl_vec *v = NULL;
@@ -1053,7 +1076,7 @@ static isl_stat tighten_on_relaxed_facet(struct isl_coalesce_info *info,
 		isl_bool handle;
 		if (any(relaxed, n, i))
 			continue;
-		if (info->ineq[i] == STATUS_REDUNDANT)
+		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
 			continue;
 		handle = is_affected(info->bmap, i, affected, total);
 		if (handle < 0)
@@ -1120,26 +1143,26 @@ static enum isl_change extend(struct isl_coalesce_info *info_i,
 	return isl_change_fuse;
 }
 
-/* The basic map of "info_i" has "n" inequality constraints
+/* The basic map of "stat_i" has "n" inequality constraints
  * (collected in "relax")
- * that are such that they include the basic map of "info_j" if they are relaxed
- * by one.  All the other inequalities are valid for "info_j".
- * Check if the basic map of "info_j" forms an extension
- * of the basic map of "info_i".
+ * that are such that they include the basic map of "stat_j" if they are relaxed
+ * by one.  All the other inequalities are valid for "stat_j".
+ * Check if the basic map of "stat_j" forms an extension
+ * of the basic map of "stat_i".
  *
  * In particular, relax the constraints in "relax", compute the corresponding
  * facets one by one and check whether each of these is included
  * in the other basic map.
  * Before testing for inclusion, the constraints on each facet
  * are tightened to increase the chance of an inclusion being detected.
- * (Adding the valid constraints of "info_j" to the tableau of "info_i",
+ * (Adding the valid constraints of "stat_j" to the tableau of "stat_i",
  * as is done
  * in is_adj_ineq_extension, may further increase those chances, but this
  * is not currently done.)
  * If each facet is included, we know that relaxing the constraints extends
  * the basic map with exactly the other basic map (we already know that this
  * other basic map is included in the extension, because all other
- * inequality constraints are valid of "info_j") and we can replace the
+ * inequality constraints are valid of "stat_j") and we can replace the
  * two basic maps by this extension.
  *
  * If any of the relaxed constraints turn out to be redundant, then bail out.
@@ -1167,9 +1190,12 @@ static enum isl_change extend(struct isl_coalesce_info *info_i,
  *	| /			| /
  *	|/			|/
  */
-static enum isl_change is_relaxed_extension(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j, int n, int *relax)
+static enum isl_change is_relaxed_extension(
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j, int n, int *relax)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int l;
 	isl_bool super;
 	struct isl_tab_undo *snap, *snap2;
@@ -1206,9 +1232,9 @@ static enum isl_change is_relaxed_extension(struct isl_coalesce_info *info_i,
 			return isl_change_error;
 		if (isl_tab_ineq_select_facet(info_i->tab, relax[l]) < 0)
 			return isl_change_error;
-		if (tighten_on_relaxed_facet(info_i, n, relax, l) < 0)
+		if (tighten_on_relaxed_facet(stat_i, n, relax, l) < 0)
 			return isl_change_error;
-		super = contains(info_j, info_i->tab);
+		super = contains(stat_j, info_i->tab);
 		if (super < 0)
 			return isl_change_error;
 		if (super)
@@ -1239,12 +1265,13 @@ struct isl_wraps {
 };
 
 /* Update wraps->max to be greater than or equal to the coefficients
- * in the equalities and inequalities of info->bmap that can be removed
+ * in the equalities and inequalities of stat->info->bmap that can be removed
  * if we end up applying wrapping.
  */
 static isl_stat wraps_update_max(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info)
+	struct isl_coalesce_info_stat *stat)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int k;
 	isl_int max_k;
 	isl_size total = isl_basic_map_dim(info->bmap, isl_dim_all);
@@ -1254,8 +1281,8 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
 	isl_int_init(max_k);
 
 	for (k = 0; k < info->bmap->n_eq; ++k) {
-		if (info->eq[2 * k] == STATUS_VALID &&
-		    info->eq[2 * k + 1] == STATUS_VALID)
+		if (stat->stat.eq[2 * k] == STATUS_VALID &&
+		    stat->stat.eq[2 * k + 1] == STATUS_VALID)
 			continue;
 		isl_seq_abs_max(info->bmap->eq[k] + 1, total, &max_k);
 		if (isl_int_abs_gt(max_k, wraps->max))
@@ -1263,8 +1290,8 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
 	}
 
 	for (k = 0; k < info->bmap->n_ineq; ++k) {
-		if (info->ineq[k] == STATUS_VALID ||
-		    info->ineq[k] == STATUS_REDUNDANT)
+		if (stat->stat.ineq[k] == STATUS_VALID ||
+		    stat->stat.ineq[k] == STATUS_REDUNDANT)
 			continue;
 		isl_seq_abs_max(info->bmap->ineq[k] + 1, total, &max_k);
 		if (isl_int_abs_gt(max_k, wraps->max))
@@ -1283,7 +1310,8 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
  * applying wrapping.
  */
 static isl_stat wraps_init(struct isl_wraps *wraps, __isl_take isl_mat *mat,
-	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j)
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	isl_ctx *ctx;
 
@@ -1299,9 +1327,9 @@ static isl_stat wraps_init(struct isl_wraps *wraps, __isl_take isl_mat *mat,
 		return isl_stat_ok;
 	isl_int_init(wraps->max);
 	isl_int_set_si(wraps->max, 0);
-	if (wraps_update_max(wraps, info_i) < 0)
+	if (wraps_update_max(wraps, stat_i) < 0)
 		return isl_stat_error;
-	if (wraps_update_max(wraps, info_j) < 0)
+	if (wraps_update_max(wraps, stat_j) < 0)
 		return isl_stat_error;
 
 	return isl_stat_ok;
@@ -1371,13 +1399,13 @@ static isl_bool add_wrap(struct isl_wraps *wraps, int w, isl_int *bound,
 
 /* This function has two modes of operations.
  *
- * If "add_valid" is set, then all the constraints of info->bmap
+ * If "add_valid" is set, then all the constraints of stat->info->bmap
  * (except the opposite of "bound") are valid for the other basic map.
  * In this case, attempts are made to wrap some of these valid constraints
  * to more tightly fit around "set".  Only successful wrappings are recorded
  * and failed wrappings are ignored.
  *
- * If "add_valid" is not set, then some of the constraints of info->bmap
+ * If "add_valid" is not set, then some of the constraints of stat->info->bmap
  * are not valid for the other basic map, and only those are considered
  * for wrapping.  In this case all attempted wrappings need to succeed.
  * Otherwise "wraps" is marked as failed.
@@ -1388,7 +1416,7 @@ static isl_bool add_wrap(struct isl_wraps *wraps, int w, isl_int *bound,
  * any constraints that are already valid.
  *
  * Only consider constraints that are not redundant (as determined
- * by info->tab) and that are valid or invalid depending on "add_valid".
+ * by stat->info->tab) and that are valid or invalid depending on "add_valid".
  * Wrap each constraint around "bound" such that it includes the whole
  * set "set" and append the resulting constraint to "wraps".
  * "wraps" is assumed to have been pre-allocated to the appropriate size.
@@ -1403,9 +1431,10 @@ static isl_bool add_wrap(struct isl_wraps *wraps, int w, isl_int *bound,
  * Note though that "wraps" is only marked failed if "add_valid" is not set.
  */
 static isl_stat add_selected_wraps(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info, isl_int *bound, __isl_keep isl_set *set,
-	int add_valid)
+	struct isl_coalesce_info_stat *stat, isl_int *bound,
+	__isl_keep isl_set *set, int add_valid)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int l, m;
 	int w;
 	isl_bool added;
@@ -1420,9 +1449,9 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 
 	for (l = 0; l < bmap->n_ineq; ++l) {
 		isl_bool red;
-		int is_valid = info->ineq[l] == STATUS_VALID;
+		int is_valid = stat->stat.ineq[l] == STATUS_VALID;
 		if ((!add_valid && is_valid) ||
-		    info->ineq[l] == STATUS_REDUNDANT)
+		    stat->stat.ineq[l] == STATUS_REDUNDANT)
 			continue;
 		if (isl_seq_is_neg(bound, bmap->ineq[l], len))
 			continue;
@@ -1449,7 +1478,7 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 			continue;
 
 		for (m = 0; m < 2; ++m) {
-			if (info->eq[2 * l + m] == STATUS_VALID)
+			if (stat->stat.eq[2 * l + m] == STATUS_VALID)
 				continue;
 			added = add_wrap(wraps, w, bound, bmap->eq[l], len,
 					set, !m);
@@ -1467,8 +1496,9 @@ unbounded:
 	return wraps_mark_failed(wraps);
 }
 
-/* For each constraint in info->bmap that is not redundant (as determined
- * by info->tab) and that is not a valid constraint for the other basic map,
+/* For each constraint in stat->info->bmap that is not redundant (as determined
+ * by stat->info->tab) and that is not a valid constraint
+ * for the other basic map,
  * wrap the constraint around "bound" such that it includes the whole
  * set "set" and append the resulting constraint to "wraps".
  * Note that the constraints that are valid for the other basic map
@@ -1488,9 +1518,10 @@ unbounded:
  * satisfy the bound, then "wraps" is also marked as failed.
  */
 static isl_stat add_wraps(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info, isl_int *bound, __isl_keep isl_set *set)
+	struct isl_coalesce_info_stat *stat, isl_int *bound,
+	__isl_keep isl_set *set)
 {
-	return add_selected_wraps(wraps, info, bound, set, 0);
+	return add_selected_wraps(wraps, stat, bound, set, 0);
 }
 
 /* Check if the constraints in "wraps" from "first" until the last
@@ -1549,10 +1580,11 @@ static __isl_give isl_set *set_from_updated_bmap(struct isl_coalesce_info *info)
 	return isl_set_from_basic_set(bset);
 }
 
-/* Does "info" have any cut constraints that are redundant?
+/* Does "stat have any cut constraints that are redundant?
  */
-static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
+static isl_bool has_redundant_cuts(struct isl_coalesce_info_stat *stat)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int l;
 	isl_size n_ineq;
 
@@ -1562,7 +1594,7 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
 	for (l = 0; l < n_ineq; ++l) {
 		isl_bool red;
 
-		if (info->ineq[l] != STATUS_CUT)
+		if (stat->stat.ineq[l] != STATUS_CUT)
 			continue;
 		red = isl_tab_ineq_is_redundant(info->tab, l);
 		if (red < 0)
@@ -1574,7 +1606,7 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
 	return isl_bool_false;
 }
 
-/* Wrap some constraints of info->bmap that bound the facet defined
+/* Wrap some constraints of stat->info->bmap that bound the facet defined
  * by inequality "k" around (the opposite of) this inequality to
  * include "set".  "bound" may be used to store the negated inequality.
  *
@@ -1587,7 +1619,7 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
  * and only those are wrapped around "set".
  *
  * Since the wrapped constraints are not guaranteed to contain the whole
- * of info->bmap, we check them in check_wraps.
+ * of stat->info->bmap, we check them in check_wraps.
  * If any of the wrapped constraints turn out to be invalid, then
  * check_wraps will mark "wraps" as failed if "add_valid" is not set.
  * If "add_valid" is set, then the offending constraints are
@@ -1596,16 +1628,17 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info *info)
  * If the facet turns out to be empty, then no wrapping can be performed.
  * This is considered a failure, unless "add_valid" is set.
  *
- * If any of the cut constraints of info->bmap turn out
+ * If any of the cut constraints of stat->info->bmap turn out
  * to be redundant with respect to other constraints
  * then these will neither be wrapped nor added directly to the result.
  * The result may therefore not be correct.
  * Skip wrapping and mark "wraps" as failed in this case.
  */
 static isl_stat add_selected_wraps_around_facet(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info, int k, isl_int *bound,
+	struct isl_coalesce_info_stat *stat, int k, isl_int *bound,
 	__isl_keep isl_set *set, int add_valid)
 {
+	struct isl_coalesce_info *info = stat->info;
 	isl_bool nowrap;
 	struct isl_tab_undo *snap;
 	int n;
@@ -1627,7 +1660,7 @@ static isl_stat add_selected_wraps_around_facet(struct isl_wraps *wraps,
 			return wraps_mark_failed(wraps);
 		return isl_stat_ok;
 	}
-	nowrap = has_redundant_cuts(info);
+	nowrap = has_redundant_cuts(stat);
 	if (nowrap < 0)
 		return isl_stat_error;
 
@@ -1635,7 +1668,7 @@ static isl_stat add_selected_wraps_around_facet(struct isl_wraps *wraps,
 	if (!nowrap) {
 		isl_seq_neg(bound, info->bmap->ineq[k], 1 + total);
 
-		if (add_selected_wraps(wraps, info, bound, set, add_valid) < 0)
+		if (add_selected_wraps(wraps, stat, bound, set, add_valid) < 0)
 			return isl_stat_error;
 	}
 
@@ -1649,52 +1682,55 @@ static isl_stat add_selected_wraps_around_facet(struct isl_wraps *wraps,
 	return isl_stat_ok;
 }
 
-/* Wrap the constraints of info->bmap that bound the facet defined
+/* Wrap the constraints of stat->info->bmap that bound the facet defined
  * by inequality "k" around (the opposite of) this inequality to
  * include "set".  "bound" may be used to store the negated inequality.
- * If any of the wrapped constraints turn out to be invalid for info->bmap
+ * If any of the wrapped constraints turn out to be invalid for stat->info->bmap
  * itself, then mark "wraps" as failed.
  */
 static isl_stat add_wraps_around_facet(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info, int k, isl_int *bound,
+	struct isl_coalesce_info_stat *stat, int k, isl_int *bound,
 	__isl_keep isl_set *set)
 {
-	return add_selected_wraps_around_facet(wraps, info, k, bound, set, 0);
+	return add_selected_wraps_around_facet(wraps, stat, k, bound, set, 0);
 }
 
-/* Wrap the (valid) constraints of info->bmap that bound the facet defined
+/* Wrap the (valid) constraints of stat->info->bmap that bound the facet defined
  * by inequality "k" around (the opposite of) this inequality to
  * include "set" more tightly.
  * "bound" may be used to store the negated inequality.
  * Remove any wrapping constraints that turn out to be invalid
- * for info->bmap itself.
+ * for stat->info->bmap itself.
  */
 static isl_stat add_valid_wraps_around_facet(struct isl_wraps *wraps,
-	struct isl_coalesce_info *info, int k, isl_int *bound,
+	struct isl_coalesce_info_stat *stat, int k, isl_int *bound,
 	__isl_keep isl_set *set)
 {
-	return add_selected_wraps_around_facet(wraps, info, k, bound, set, 1);
+	return add_selected_wraps_around_facet(wraps, stat, k, bound, set, 1);
 }
 
-/* The basic map of "info_i" has an inequality (say "k") that is adjacent
- * to some inequality of the basic map of "info_j".  All the other inequalities
- * are valid for the basic map of "info_j".
- * Check if the basic map of "info_j" forms an extension of that of "info_i".
+/* The basic map of "stat_i" has an inequality (say "k") that is adjacent
+ * to some inequality of the basic map of "stat_j".  All the other inequalities
+ * are valid for the basic map of "stat_j".
+ * Check if the basic map of "stat_j" forms an extension of that of "stat_i".
  *
  * Note that this function is only called if some of the equalities or
- * inequalities of the basic map of "info_j" do cut that of "info_i".
+ * inequalities of the basic map of "stat_j" do cut that of "stat_i".
  * The function is
  * correct even if there are no such cut constraints, but in that case
  * the additional checks performed by this function are overkill.
  *
- * First try and wrap the ridges of "k" around "info_j".
- * Note that those ridges are already valid for "info_j",
- * but the wrapped versions may wrap "info_j" more tightly,
- * increasing the chances of "info_j" being detected as an extension of "info_i"
+ * First try and wrap the ridges of "k" around "stat_j".
+ * Note that those ridges are already valid for "stat_j",
+ * but the wrapped versions may wrap "stat_j" more tightly,
+ * increasing the chances of "stat_j" being detected as an extension of "stat_i"
  */
-static enum isl_change is_adj_ineq_extension(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change is_adj_ineq_extension(
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k;
 	enum isl_change change;
 	isl_size total;
@@ -1706,10 +1742,10 @@ static enum isl_change is_adj_ineq_extension(struct isl_coalesce_info *info_i,
 	isl_set *set_j;
 	isl_stat r;
 
-	k = find_ineq(info_i, STATUS_ADJ_INEQ);
+	k = find_ineq(stat_i, STATUS_ADJ_INEQ);
 	if (k < 0)
 		isl_die(isl_basic_map_get_ctx(info_i->bmap), isl_error_internal,
-			"info_i->ineq should have exactly one STATUS_ADJ_INEQ",
+			"stat_i->ineq should have exactly one STATUS_ADJ_INEQ",
 			return isl_change_error);
 
 	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
@@ -1722,15 +1758,15 @@ static enum isl_change is_adj_ineq_extension(struct isl_coalesce_info *info_i,
 	ctx = isl_basic_map_get_ctx(info_i->bmap);
 	bound = isl_vec_alloc(ctx, 1 + total);
 	mat = isl_mat_alloc(ctx, 2 * n_eq_i + n_ineq_i, 1 + total);
-	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
+	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
 	if (!bound || !set_j)
 		goto error;
-	r = add_valid_wraps_around_facet(&wraps, info_i, k, bound->el, set_j);
+	r = add_valid_wraps_around_facet(&wraps, stat_i, k, bound->el, set_j);
 	if (r < 0)
 		goto error;
 
-	change = is_adj_ineq_extension_with_wraps(info_i, info_j, k, wraps.mat);
+	change = is_adj_ineq_extension_with_wraps(stat_i, stat_j, k, wraps.mat);
 
 	wraps_free(&wraps);
 	isl_vec_free(bound);
@@ -1775,49 +1811,49 @@ error:
  * still be able to fuse the two basic maps, but we need to perform
  * some additional checks in is_adj_ineq_extension.
  */
-static enum isl_change check_adj_ineq(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_adj_ineq(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	int count_i, count_j;
 	int cut_i, cut_j;
 
-	count_i = count_ineq(info_i, STATUS_ADJ_INEQ);
-	count_j = count_ineq(info_j, STATUS_ADJ_INEQ);
+	count_i = count_ineq(stat_i, STATUS_ADJ_INEQ);
+	count_j = count_ineq(stat_j, STATUS_ADJ_INEQ);
 
 	if (count_i != 1 && count_j != 1)
 		return isl_change_none;
 
-	cut_i = any_eq(info_i, STATUS_CUT) || any_ineq(info_i, STATUS_CUT);
-	cut_j = any_eq(info_j, STATUS_CUT) || any_ineq(info_j, STATUS_CUT);
+	cut_i = any_eq(stat_i, STATUS_CUT) || any_ineq(stat_i, STATUS_CUT);
+	cut_j = any_eq(stat_j, STATUS_CUT) || any_ineq(stat_j, STATUS_CUT);
 
 	if (!cut_i && !cut_j && count_i == 1 && count_j == 1)
-		return fuse(info_i, info_j, NULL, 0, 0);
+		return fuse(stat_i, stat_j, NULL, 0, 0);
 
 	if (count_i == 1 && !cut_i)
-		return is_adj_ineq_extension(info_i, info_j);
+		return is_adj_ineq_extension(stat_i, stat_j);
 
 	if (count_j == 1 && !cut_j)
-		return is_adj_ineq_extension(info_j, info_i);
+		return is_adj_ineq_extension(stat_j, stat_i);
 
 	return isl_change_none;
 }
 
-/* Given a basic map corresponding to "info_i" with a constraint k
+/* Given a basic map corresponding to "stat_i" with a constraint k
  * that is adjacent to
- * the basic map of "info_j", check if we can wrap
+ * the basic map of "stat_j", check if we can wrap
  * both the facet corresponding to k (if "wrap_facet" is set) and
- * the basic map of "info_j"
+ * the basic map of "stat_j"
  * (always) around their ridges to include the other set.
  * If so, replace the pair of basic maps by their union.
  *
- * All constraints of "info_i" (except k) are assumed to be valid or
- * cut constraints for "info_j".
- * Wrapping the cut constraints to include the basic map of "info_j" may result
- * in constraints that are no longer valid of the basic map of "info_i"
+ * All constraints of "stat_i" (except k) are assumed to be valid or
+ * cut constraints for "stat_j".
+ * Wrapping the cut constraints to include the basic map of "stat_j" may result
+ * in constraints that are no longer valid of the basic map of "stat_i"
  * we have to check that the resulting wrapping constraints are valid
- * for "info_i".
- * If "wrap_facet" is not set, then all constraints of "info_i" (except k)
- * are assumed to be valid for "info_j".
+ * for "stat_i".
+ * If "wrap_facet" is not set, then all constraints of "stat_i" (except k)
+ * are assumed to be valid for "stat_j".
  *        ____			  _____
  *       /    | 		 /     \
  *      /     ||  		/      |
@@ -1826,9 +1862,11 @@ static enum isl_change check_adj_ineq(struct isl_coalesce_info *info_i,
  *        \___||		  \____|
  *
  */
-static enum isl_change can_wrap_in_facet(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j, int k, int wrap_facet)
+static enum isl_change can_wrap_in_facet(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j, int k, int wrap_facet)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	enum isl_change change = isl_change_none;
 	struct isl_wraps wraps;
 	isl_ctx *ctx;
@@ -1846,7 +1884,7 @@ static enum isl_change can_wrap_in_facet(struct isl_coalesce_info *info_i,
 	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
 				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
+	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
@@ -1859,20 +1897,20 @@ static enum isl_change can_wrap_in_facet(struct isl_coalesce_info *info_i,
 	isl_seq_cpy(wraps.mat->row[0], bound->el, 1 + total);
 	wraps.mat->n_row = 1;
 
-	if (add_wraps(&wraps, info_j, bound->el, set_i) < 0)
+	if (add_wraps(&wraps, stat_j, bound->el, set_i) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
 
 	if (wrap_facet) {
-		if (add_wraps_around_facet(&wraps, info_i, k,
+		if (add_wraps_around_facet(&wraps, stat_i, k,
 					    bound->el, set_j) < 0)
 			goto error;
 		if (wraps.failed)
 			goto unbounded;
 	}
 
-	change = fuse(info_i, info_j, wraps.mat, 0, 0);
+	change = fuse(stat_i, stat_j, wraps.mat, 0, 0);
 
 unbounded:
 	wraps_free(&wraps);
@@ -1913,9 +1951,10 @@ error:
  * the wrapped constraint.
  */
 static isl_stat wrap_in_facet(struct isl_wraps *wraps, int w,
-	struct isl_coalesce_info *info_j, __isl_keep isl_set *set_i,
+	struct isl_coalesce_info_stat *stat_j, __isl_keep isl_set *set_i,
 	struct isl_tab_undo *snap)
 {
+	struct isl_coalesce_info *info_j = stat_j->info;
 	isl_int_add_ui(wraps->mat->row[w][0], wraps->mat->row[w][0], 1);
 	if (isl_tab_add_eq(info_j->tab, wraps->mat->row[w]) < 0)
 		return isl_stat_error;
@@ -1924,7 +1963,7 @@ static isl_stat wrap_in_facet(struct isl_wraps *wraps, int w,
 
 	if (info_j->tab->empty)
 		isl_int_sub_ui(wraps->mat->row[w][0], wraps->mat->row[w][0], 1);
-	else if (add_wraps(wraps, info_j, wraps->mat->row[w], set_i) < 0)
+	else if (add_wraps(wraps, stat_j, wraps->mat->row[w], set_i) < 0)
 		return isl_stat_error;
 
 	if (isl_tab_rollback(info_j->tab, snap) < 0)
@@ -1933,29 +1972,32 @@ static isl_stat wrap_in_facet(struct isl_wraps *wraps, int w,
 	return isl_stat_ok;
 }
 
-/* Given a pair of basic maps corresponding to "info_i" and "info_j"
- * such that "info_j" sticks out
- * of "info_i" at n cut constraints, each time by at most one,
+/* Given a pair of basic maps corresponding to "stat_i" and "stat_j"
+ * such that "stat_j" sticks out
+ * of "stat_i" at n cut constraints, each time by at most one,
  * try to compute wrapping constraints and replace the two
  * basic maps by a single basic map.
- * The other constraints of "info_i" are assumed to be valid for "info_j".
- * "set_i" is the underlying set of the basic map of "info_i".
+ * The other constraints of "stat_i" are assumed to be valid for "stat_j".
+ * "set_i" is the underlying set of the basic map of "stat_i".
  * "wraps" has been initialized to be of the right size.
  *
- * For each cut constraint t(x) >= 0 of "info_i", we add the relaxed version
+ * For each cut constraint t(x) >= 0 of "stat_i", we add the relaxed version
  * t(x) + 1 >= 0, along with wrapping constraints for all constraints
- * of the basic map of "info_j" that bound the part of the basic map
- * of "info_j" that sticks out
+ * of the basic map of "stat_j" that bound the part of the basic map
+ * of "stat_j" that sticks out
  * of the cut constraint.
  *
  * If any wrapping fails, i.e., if we cannot wrap to touch
  * the union, then we give up.
  * Otherwise, the pair of basic maps is replaced by their union.
  */
-static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j, struct isl_wraps *wraps,
+static enum isl_change try_wrap_in_facets(
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j, struct isl_wraps *wraps,
 	__isl_keep isl_set *set_i)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k, l, w;
 	isl_size total;
 	struct isl_tab_undo *snap;
@@ -1968,7 +2010,7 @@ static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
 
 	for (k = 0; k < info_i->bmap->n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
-			if (info_i->eq[2 * k + l] != STATUS_CUT)
+			if (stat_i->stat.eq[2 * k + l] != STATUS_CUT)
 				continue;
 			w = wraps->mat->n_row++;
 			if (l == 0)
@@ -1977,7 +2019,7 @@ static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
 			else
 				isl_seq_cpy(wraps->mat->row[w],
 					    info_i->bmap->eq[k], 1 + total);
-			if (wrap_in_facet(wraps, w, info_j, set_i, snap) < 0)
+			if (wrap_in_facet(wraps, w, stat_j, set_i, snap) < 0)
 				return isl_change_error;
 
 			if (wraps->failed)
@@ -1986,36 +2028,38 @@ static enum isl_change try_wrap_in_facets(struct isl_coalesce_info *info_i,
 	}
 
 	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
-		if (info_i->ineq[k] != STATUS_CUT)
+		if (stat_i->stat.ineq[k] != STATUS_CUT)
 			continue;
 		w = wraps->mat->n_row++;
 		isl_seq_cpy(wraps->mat->row[w],
 			    info_i->bmap->ineq[k], 1 + total);
-		if (wrap_in_facet(wraps, w, info_j, set_i, snap) < 0)
+		if (wrap_in_facet(wraps, w, stat_j, set_i, snap) < 0)
 			return isl_change_error;
 
 		if (wraps->failed)
 			return isl_change_none;
 	}
 
-	return fuse(info_i, info_j, wraps->mat, 0, 1);
+	return fuse(stat_i, stat_j, wraps->mat, 0, 1);
 }
 
-/* Given a pair of basic maps corresponding to "info_i" and "info_j"
- * such that "info_j" sticks out
- * of "info_i" at n cut constraints, each time by at most one,
+/* Given a pair of basic maps corresponding to "stat_i" and "stat_j"
+ * such that "stat_j" sticks out
+ * of "stat_i" at n cut constraints, each time by at most one,
  * try to compute wrapping constraints and replace the two
  * basic maps by a single basic map.
- * The other constraints of "info_i" are assumed to be valid for "info_j".
+ * The other constraints of "stat_i" are assumed to be valid for "stat_j".
  *
  * The core computation is performed by try_wrap_in_facets.
  * This function simply extracts an underlying set representation
- * of the basic map of "info_i" and initializes the data structure for keeping
+ * of the basic map of "stat_i" and initializes the data structure for keeping
  * track of wrapping constraints.
  */
-static enum isl_change wrap_in_facets(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j, int n)
+static enum isl_change wrap_in_facets(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j, int n)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	enum isl_change change = isl_change_none;
 	struct isl_wraps wraps;
 	isl_ctx *ctx;
@@ -2035,12 +2079,12 @@ static enum isl_change wrap_in_facets(struct isl_coalesce_info *info_i,
 	set_i = set_from_updated_bmap(info_i);
 	ctx = isl_basic_map_get_ctx(info_i->bmap);
 	mat = isl_mat_alloc(ctx, max_wrap, 1 + total);
-	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
+	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
 	if (!set_i)
 		goto error;
 
-	change = try_wrap_in_facets(info_i, info_j, &wraps, set_i);
+	change = try_wrap_in_facets(stat_i, stat_j, &wraps, set_i);
 
 	wraps_free(&wraps);
 	isl_set_free(set_i);
@@ -2066,21 +2110,21 @@ static enum isl_ineq_type type_of_relaxed(struct isl_tab *tab, isl_int *ineq)
 	return type;
 }
 
-/* Given two basic maps associated to "info_i" and "info_j",
- * check if relaxing all the cut constraints of "info_i" by one turns
- * them into valid constraint for "info_j" and check if we can wrap in
+/* Given two basic maps associated to "stat_i" and "stat_j",
+ * check if relaxing all the cut constraints of "stat_i" by one turns
+ * them into valid constraint for "stat_j" and check if we can wrap in
  * the bits that are sticking out.
  * If so, replace the pair by their union.
  *
- * We first check if all relaxed cut inequalities of "info_i" are valid
- * for "info_j"
+ * We first check if all relaxed cut inequalities of "stat_i" are valid
+ * for "stat_j"
  * and then try to wrap in the intersections of the relaxed cut inequalities
- * with "info_j".
+ * with "stat_j".
  *
- * During this wrapping, we consider the points of "info_j" that lie
+ * During this wrapping, we consider the points of "stat_j" that lie
  * at a distance
- * of exactly 1 from "info_i".  In particular, we ignore the points that lie in
- * between this lower-dimensional space and the basic map of "info_i".
+ * of exactly 1 from "stat_i".  In particular, we ignore the points that lie in
+ * between this lower-dimensional space and the basic map of "stat_i".
  * We can therefore only apply this to integer maps.
  *        ____			  _____
  *       / ___|_		 /     \
@@ -2127,9 +2171,11 @@ static enum isl_ineq_type type_of_relaxed(struct isl_tab *tab, isl_int *ineq)
  *	|
  *	 \______________________________________________________________________
  */
-static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change can_wrap_in_set(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k, l;
 	int n;
 	isl_size total;
@@ -2138,7 +2184,7 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
 	    ISL_F_ISSET(info_j->bmap, ISL_BASIC_MAP_RATIONAL))
 		return isl_change_none;
 
-	n = count_eq(info_i, STATUS_CUT) + count_ineq(info_i, STATUS_CUT);
+	n = count_eq(stat_i, STATUS_CUT) + count_ineq(stat_i, STATUS_CUT);
 	if (n == 0)
 		return isl_change_none;
 
@@ -2149,7 +2195,7 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
 		for (l = 0; l < 2; ++l) {
 			enum isl_ineq_type type;
 
-			if (info_i->eq[2 * k + l] != STATUS_CUT)
+			if (stat_i->stat.eq[2 * k + l] != STATUS_CUT)
 				continue;
 
 			if (l == 0)
@@ -2170,7 +2216,7 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
 	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
 		enum isl_ineq_type type;
 
-		if (info_i->ineq[k] != STATUS_CUT)
+		if (stat_i->stat.ineq[k] != STATUS_CUT)
 			continue;
 
 		type = type_of_relaxed(info_j->tab, info_i->bmap->ineq[k]);
@@ -2180,41 +2226,42 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info *info_i,
 			return isl_change_none;
 	}
 
-	return wrap_in_facets(info_i, info_j, n);
+	return wrap_in_facets(stat_i, stat_j, n);
 }
 
-/* Check if either "info_i" or "info_j" has only cut constraints that can
+/* Check if either "stat_i" or "stat_j" has only cut constraints that can
  * be used to wrap in (a facet of) the other basic map.
  * if so, replace the pair by their union.
  */
-static enum isl_change check_wrap(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_wrap(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	enum isl_change change = isl_change_none;
 
-	change = can_wrap_in_set(info_i, info_j);
+	change = can_wrap_in_set(stat_i, stat_j);
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_set(info_j, info_i);
+	change = can_wrap_in_set(stat_j, stat_i);
 	return change;
 }
 
-/* Check if all inequality constraints of "info_i" that cut "info_j" cease
+/* Check if all inequality constraints of "stat_i" that cut "info_j" cease
  * to be cut constraints if they are relaxed by one.
  * If so, collect the cut constraints in "list".
  * The caller is responsible for allocating "list".
  */
-static isl_bool all_cut_by_one(struct isl_coalesce_info *info_i,
+static isl_bool all_cut_by_one(struct isl_coalesce_info_stat *stat_i,
 	struct isl_coalesce_info *info_j, int *list)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
 	int l, n;
 
 	n = 0;
 	for (l = 0; l < info_i->bmap->n_ineq; ++l) {
 		enum isl_ineq_type type;
 
-		if (info_i->ineq[l] != STATUS_CUT)
+		if (stat_i->stat.ineq[l] != STATUS_CUT)
 			continue;
 		type = type_of_relaxed(info_j->tab, info_i->bmap->ineq[l]);
 		if (type == isl_ineq_error)
@@ -2227,27 +2274,28 @@ static isl_bool all_cut_by_one(struct isl_coalesce_info *info_i,
 	return isl_bool_true;
 }
 
-/* Given two basic maps such that the one of "info_j" has
+/* Given two basic maps such that the one of "stat_j" has
  * at least one equality constraint
- * that is adjacent to an inequality constraint of "info_i" and
- * such that "info_i" has
+ * that is adjacent to an inequality constraint of "stat_i" and
+ * such that "stat_i" has
  * exactly one inequality constraint that is adjacent to an equality
- * constraint of "info_j",
- * check whether "info_i" can be extended to include "info_j" or
- * whether "info_j" can be wrapped into "info_i".
- * All remaining constraints of "info_i" and "info_j" are assumed to be valid
+ * constraint of "stat_j",
+ * check whether "stat_i" can be extended to include "stat_j" or
+ * whether "stat_j" can be wrapped into "stat_i".
+ * All remaining constraints of "stat_i" and "stat_j" are assumed to be valid
  * or cut constraints of the other basic map.
- * However, none of the equality constraints of "info_i" are cut constraints.
+ * However, none of the equality constraints of "stat_i" are cut constraints.
  *
- * If "info_i" has any "cut" inequality constraints, then check if relaxing
+ * If "stat_i" has any "cut" inequality constraints, then check if relaxing
  * each of them by one is sufficient for them to become valid.
  * If so, check if the inequality constraint adjacent to an equality
- * constraint of "info_j" along with all these cut constraints
- * can be relaxed by one to contain exactly "info_j".
- * Otherwise, or if this fails, check if "info_j" can be wrapped into "info_i".
+ * constraint of "stat_j" along with all these cut constraints
+ * can be relaxed by one to contain exactly "stat_j".
+ * Otherwise, or if this fails, check if "stat_j" can be wrapped into "stat_i".
  */
-static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_single_adj_eq(
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	enum isl_change change = isl_change_none;
 	int k;
@@ -2256,17 +2304,17 @@ static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
 	isl_ctx *ctx;
 	isl_bool try_relax;
 
-	n_cut = count_ineq(info_i, STATUS_CUT);
+	n_cut = count_ineq(stat_i, STATUS_CUT);
 
-	k = find_ineq(info_i, STATUS_ADJ_EQ);
+	k = find_ineq(stat_i, STATUS_ADJ_EQ);
 
 	if (n_cut > 0) {
-		ctx = isl_basic_map_get_ctx(info_i->bmap);
+		ctx = isl_basic_map_get_ctx(stat_i->info->bmap);
 		relax = isl_calloc_array(ctx, int, 1 + n_cut);
 		if (!relax)
 			return isl_change_error;
 		relax[0] = k;
-		try_relax = all_cut_by_one(info_i, info_j, relax + 1);
+		try_relax = all_cut_by_one(stat_i, stat_j->info, relax + 1);
 		if (try_relax < 0)
 			change = isl_change_error;
 	} else {
@@ -2274,13 +2322,13 @@ static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
 		relax = &k;
 	}
 	if (try_relax && change == isl_change_none)
-		change = is_relaxed_extension(info_i, info_j, 1 + n_cut, relax);
+		change = is_relaxed_extension(stat_i, stat_j, 1 + n_cut, relax);
 	if (n_cut > 0)
 		free(relax);
 	if (change != isl_change_none)
 		return change;
 
-	change = can_wrap_in_facet(info_i, info_j, k, n_cut > 0);
+	change = can_wrap_in_facet(stat_i, stat_j, k, n_cut > 0);
 
 	return change;
 }
@@ -2295,70 +2343,70 @@ static enum isl_change check_single_adj_eq(struct isl_coalesce_info *info_i,
  * Otherwise, try to extend one basic map with the other or
  * wrap one basic map in the other.
  */
-static enum isl_change check_adj_eq(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_adj_eq(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
-	if (any_eq(info_i, STATUS_ADJ_INEQ) &&
-	    any_eq(info_j, STATUS_ADJ_INEQ))
+	if (any_eq(stat_i, STATUS_ADJ_INEQ) &&
+	    any_eq(stat_j, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	if (any_eq(info_i, STATUS_ADJ_INEQ))
-		return check_adj_eq(info_j, info_i);
+	if (any_eq(stat_i, STATUS_ADJ_INEQ))
+		return check_adj_eq(stat_j, stat_i);
 
 	/* j has an equality adjacent to an inequality in i */
 
-	if (count_ineq(info_i, STATUS_ADJ_EQ) != 1) {
-		if (all_valid_or_cut(info_i))
-			return can_wrap_in_set(info_i, info_j);
+	if (count_ineq(stat_i, STATUS_ADJ_EQ) != 1) {
+		if (all_valid_or_cut(stat_i))
+			return can_wrap_in_set(stat_i, stat_j);
 		return isl_change_none;
 	}
-	if (any_eq(info_i, STATUS_CUT))
+	if (any_eq(stat_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(info_j, STATUS_ADJ_EQ) ||
-	    any_ineq(info_i, STATUS_ADJ_INEQ) ||
-	    any_ineq(info_j, STATUS_ADJ_INEQ))
+	if (any_ineq(stat_j, STATUS_ADJ_EQ) ||
+	    any_ineq(stat_i, STATUS_ADJ_INEQ) ||
+	    any_ineq(stat_j, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	return check_single_adj_eq(info_i, info_j);
+	return check_single_adj_eq(stat_i, stat_j);
 }
 
-/* Disjunct "info_j" lies on a hyperplane that is adjacent to disjunct "info_i".
- * In particular, disjunct "info_i" has an inequality constraint
+/* Disjunct "stat_j" lies on a hyperplane that is adjacent to disjunct "stat_i".
+ * In particular, disjunct "stat_i" has an inequality constraint
  * that is adjacent
- * to a (combination of) equality constraint(s) of disjunct "info_j",
- * but disjunct "info_j" has no explicit equality constraint adjacent
- * to an inequality constraint of disjunct "info_i".
+ * to a (combination of) equality constraint(s) of disjunct "stat_j",
+ * but disjunct "stat_j" has no explicit equality constraint adjacent
+ * to an inequality constraint of disjunct "stat_i".
  *
- * Disjunct "info_i" is already known not to have any equality constraints
+ * Disjunct "stat_i" is already known not to have any equality constraints
  * that are adjacent to an equality or inequality constraint.
  * Check that, other than the inequality constraint mentioned above,
- * all other constraints of disjunct "info_i" are valid for disjunct "info_j".
- * If so, try and wrap in disjunct "info_j".
+ * all other constraints of disjunct "stat_i" are valid for disjunct "stat_j".
+ * If so, try and wrap in disjunct "stat_j".
  */
-static enum isl_change check_ineq_adj_eq(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_ineq_adj_eq(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	int k;
 
-	if (any_eq(info_i, STATUS_CUT))
+	if (any_eq(stat_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(info_i, STATUS_CUT))
+	if (any_ineq(stat_i, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(info_i, STATUS_ADJ_INEQ))
+	if (any_ineq(stat_i, STATUS_ADJ_INEQ))
 		return isl_change_none;
-	if (count_ineq(info_i, STATUS_ADJ_EQ) != 1)
+	if (count_ineq(stat_i, STATUS_ADJ_EQ) != 1)
 		return isl_change_none;
 
-	k = find_ineq(info_i, STATUS_ADJ_EQ);
+	k = find_ineq(stat_i, STATUS_ADJ_EQ);
 
-	return can_wrap_in_facet(info_i, info_j, k, 0);
+	return can_wrap_in_facet(stat_i, stat_j, k, 0);
 }
 
 /* The two basic maps lie on adjacent hyperplanes.  In particular,
- * the basic map of "info_i" has an equality that lies parallel
- * to the basic map of "info_j".
+ * the basic map of "stat_i" has an equality that lies parallel
+ * to the basic map of "stat_j".
  * Check if we can wrap the facets around the parallel hyperplanes
  * to include the other set.
  *
@@ -2369,16 +2417,18 @@ static enum isl_change check_ineq_adj_eq(struct isl_coalesce_info *info_i,
  *	 \\		=>	 \\
  *	  \			  \|
  *
- * If there is more than one equality of "info_i" adjacent to
- * an equality of "info_j",
+ * If there is more than one equality of "stat_i" adjacent to
+ * an equality of "stat_j",
  * then the result will satisfy one or more equalities that are a linear
  * combination of these equalities.  These will be encoded as pairs
  * of inequalities in the wrapping constraints and need to be made
  * explicit.
  */
-static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change check_eq_adj_eq(struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info *info_j = stat_j->info;
 	int k;
 	enum isl_change change = isl_change_none;
 	int detect_equalities = 0;
@@ -2392,10 +2442,10 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
 
 	if (total < 0)
 		return isl_change_error;
-	if (count_eq(info_i, STATUS_ADJ_EQ) != 1)
+	if (count_eq(stat_i, STATUS_ADJ_EQ) != 1)
 		detect_equalities = 1;
 
-	k = find_eq(info_i, STATUS_ADJ_EQ);
+	k = find_eq(stat_i, STATUS_ADJ_EQ);
 
 	set_i = set_from_updated_bmap(info_i);
 	set_j = set_from_updated_bmap(info_j);
@@ -2403,7 +2453,7 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
 	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
 				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
 				    1 + total);
-	if (wraps_init(&wraps, mat, info_i, info_j) < 0)
+	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
 	bound = isl_vec_alloc(ctx, 1 + total);
 	if (!set_i || !set_j || !bound)
@@ -2418,7 +2468,7 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
 	isl_seq_cpy(wraps.mat->row[0], bound->el, 1 + total);
 	wraps.mat->n_row = 1;
 
-	if (add_wraps(&wraps, info_j, bound->el, set_i) < 0)
+	if (add_wraps(&wraps, stat_j, bound->el, set_i) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
@@ -2429,12 +2479,12 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info *info_i,
 	isl_seq_cpy(wraps.mat->row[wraps.mat->n_row], bound->el, 1 + total);
 	wraps.mat->n_row++;
 
-	if (add_wraps(&wraps, info_i, bound->el, set_j) < 0)
+	if (add_wraps(&wraps, stat_i, bound->el, set_j) < 0)
 		goto error;
 	if (wraps.failed)
 		goto unbounded;
 
-	change = fuse(info_i, info_j, wraps.mat, detect_equalities, 0);
+	change = fuse(stat_i, stat_j, wraps.mat, detect_equalities, 0);
 
 	if (0) {
 error:		change = isl_change_error;
@@ -2449,60 +2499,62 @@ unbounded:
 	return change;
 }
 
-/* Initialize the "eq" and "ineq" fields of "info".
+/* Initialize the "eq" and "ineq" fields of "stat".
  */
-static void init_status(struct isl_coalesce_info *info)
+static void init_status(struct isl_coalesce_stat *stat)
 {
-	info->eq = info->ineq = NULL;
+	stat->eq = stat->ineq = NULL;
 }
 
-/* Set info->eq to the positions of the equalities of info->bmap
+/* Set stat->stat.eq to the positions of the equalities of stat->info->bmap
  * with respect to the basic map represented by "tab".
- * If info->eq has already been computed, then do not compute it again.
+ * If stat->eq has already been computed, then do not compute it again.
  * Return isl_stat_error in case of failure.
  */
-static isl_stat set_eq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_eq_status_in(struct isl_coalesce_info_stat *stat,
 	struct isl_tab *tab)
 {
-	return set_bmap_eq_status_in(info, info->bmap, tab);
+	return set_bmap_eq_status_in(&stat->stat, stat->info->bmap, tab);
 }
 
-/* Set info->ineq to the positions of the inequalities of info->bmap
+/* Set stat->stat.ineq to the positions of the inequalities of stat->info->bmap
  * with respect to the basic map represented by "tab".
- * If info->ineq has already been computed, then do not compute it again.
+ * If stat->ineq has already been computed, then do not compute it again.
  */
-static isl_stat set_ineq_status_in(struct isl_coalesce_info *info,
+static isl_stat set_ineq_status_in(struct isl_coalesce_info_stat *stat,
 	struct isl_tab *tab)
 {
-	return set_bmap_ineq_status_in(info, info->bmap, info->tab, tab);
+	struct isl_coalesce_info *info = stat->info;
+	return set_bmap_ineq_status_in(&stat->stat, info->bmap, info->tab, tab);
 }
 
-/* Free the memory allocated by the "eq" and "ineq" fields of "info".
- * This function assumes that init_status has been called on "info" first,
+/* Free the memory allocated by the "eq" and "ineq" fields of "stat".
+ * This function assumes that init_status has been called on "stat" first,
  * after which the "eq" and "ineq" fields may or may not have been
  * assigned a newly allocated array.
  */
-static void clear_status(struct isl_coalesce_info *info)
+static void clear_status(struct isl_coalesce_stat *stat)
 {
-	free(info->eq);
-	free(info->ineq);
+	free(stat->eq);
+	free(stat->ineq);
 }
 
-/* Are all inequality constraints of the basic map represented by "info"
+/* Are all inequality constraints of the basic map represented by "stat"
  * valid for the other basic map, except for a single constraint
  * that is adjacent to an inequality constraint of the other basic map?
  */
-static int all_ineq_valid_or_single_adj_ineq(struct isl_coalesce_info *info)
+static int all_ineq_valid_or_single_adj_ineq(
+	struct isl_coalesce_info_stat *stat)
 {
 	int i;
 	int k = -1;
 
-	for (i = 0; i < info->bmap->n_ineq; ++i) {
-		if (info->ineq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < stat->info->bmap->n_ineq; ++i) {
+		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
 			continue;
-		if (info->ineq[i] == STATUS_VALID)
+		if (stat->stat.ineq[i] == STATUS_VALID)
 			continue;
-		if (info->ineq[i] != STATUS_ADJ_INEQ)
+		if (stat->stat.ineq[i] != STATUS_ADJ_INEQ)
 			return 0;
 		if (k != -1)
 			return 0;
@@ -2512,29 +2564,30 @@ static int all_ineq_valid_or_single_adj_ineq(struct isl_coalesce_info *info)
 	return k != -1;
 }
 
-/* The basic map of "info_i" has one or more equality constraints that
- * separate it from that of "info_j".  Check if it happens to be an extension
- * of the basic map of "info_j".
- * In particular, check that all constraints of "info_j" are valid for "info_i",
+/* The basic map of "stat_i" has one or more equality constraints that
+ * separate it from that of "stat_j".  Check if it happens to be an extension
+ * of the basic map of "stat_j".
+ * In particular, check that all constraints of "stat_j" are valid for "stat_i",
  * except for one inequality constraint that is adjacent
- * to an inequality constraints of "info_i".
- * If so, check for "info_i" being an extension of "info_j" by calling
+ * to an inequality constraints of "stat_i".
+ * If so, check for "stat_i" being an extension of "stat_j" by calling
  * is_adj_ineq_extension.
  *
  * Clean up the memory allocated for keeping track of the status
  * of the constraints before returning.
  */
-static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
-	struct isl_coalesce_info *info_j)
+static enum isl_change separating_equality(
+	struct isl_coalesce_info_stat *stat_i,
+	struct isl_coalesce_info_stat *stat_j)
 {
 	enum isl_change change = isl_change_none;
 
-	if (all(info_j->eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
-	    all_ineq_valid_or_single_adj_ineq(info_j))
-		change = is_adj_ineq_extension(info_j, info_i);
+	if (all(stat_j->stat.eq, 2 * stat_j->info->bmap->n_eq, STATUS_VALID) &&
+	    all_ineq_valid_or_single_adj_ineq(stat_j))
+		change = is_adj_ineq_extension(stat_j, stat_i);
 
-	clear_status(info_i);
-	clear_status(info_j);
+	clear_status(&stat_i->stat);
+	clear_status(&stat_j->stat);
 	return change;
 }
 
@@ -2544,7 +2597,7 @@ static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  * The two basic maps are assumed to live in the same local space.
- * The "eq" and "ineq" fields of "info_i" and "info_j" are assumed
+ * The "eq" and "ineq" fields of "stat_i" are assumed
  * to have been initialized by the caller, either to NULL or
  * to valid information.
  *
@@ -2625,67 +2678,71 @@ static enum isl_change separating_equality(struct isl_coalesce_info *info_i,
  * or combined, the tableaus are modified accordingly.
  */
 static enum isl_change coalesce_local_pair_reuse(
-	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j)
+	struct isl_coalesce_info_stat *stat_i, struct isl_coalesce_info *info_j)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
+	struct isl_coalesce_info_stat stat_j = { info_j };
 	enum isl_change change = isl_change_none;
 
-	if (set_ineq_status_in(info_i, info_j->tab) < 0)
+	init_status(&stat_j.stat);
+
+	if (set_ineq_status_in(stat_i, info_j->tab) < 0)
 		goto error;
-	if (any_ineq(info_i, STATUS_SEPARATE))
+	if (any_ineq(stat_i, STATUS_SEPARATE))
 		goto done;
 
-	if (set_ineq_status_in(info_j, info_i->tab) < 0)
+	if (set_ineq_status_in(&stat_j, info_i->tab) < 0)
 		goto error;
-	if (any_ineq(info_j, STATUS_SEPARATE))
+	if (any_ineq(&stat_j, STATUS_SEPARATE))
 		goto done;
 
-	if (set_eq_status_in(info_i, info_j->tab) < 0)
+	if (set_eq_status_in(stat_i, info_j->tab) < 0)
 		goto error;
-	if (set_eq_status_in(info_j, info_i->tab) < 0)
+	if (set_eq_status_in(&stat_j, info_i->tab) < 0)
 		goto error;
 
-	if (any_eq(info_i, STATUS_SEPARATE))
-		return separating_equality(info_i, info_j);
-	if (any_eq(info_j, STATUS_SEPARATE))
-		return separating_equality(info_j, info_i);
+	if (any_eq(stat_i, STATUS_SEPARATE))
+		return separating_equality(stat_i, &stat_j);
+	if (any_eq(&stat_j, STATUS_SEPARATE))
+		return separating_equality(&stat_j, stat_i);
 
-	if (all(info_i->eq, 2 * info_i->bmap->n_eq, STATUS_VALID) &&
-	    all(info_i->ineq, info_i->bmap->n_ineq, STATUS_VALID)) {
+	if (all(stat_i->stat.eq, 2 * info_i->bmap->n_eq, STATUS_VALID) &&
+	    all(stat_i->stat.ineq, info_i->bmap->n_ineq, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
-	} else if (all(info_j->eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
-		   all(info_j->ineq, info_j->bmap->n_ineq, STATUS_VALID)) {
+	} else if (all(stat_j.stat.eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
+		   all(stat_j.stat.ineq, info_j->bmap->n_ineq, STATUS_VALID)) {
 		drop(info_i);
 		change = isl_change_drop_first;
-	} else if (any_eq(info_i, STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(info_i, info_j);
-	} else if (any_eq(info_j, STATUS_ADJ_EQ)) {
-		change = check_eq_adj_eq(info_j, info_i);
-	} else if (any_eq(info_i, STATUS_ADJ_INEQ) ||
-		   any_eq(info_j, STATUS_ADJ_INEQ)) {
-		change = check_adj_eq(info_i, info_j);
-	} else if (any_ineq(info_i, STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(info_i, info_j);
-	} else if (any_ineq(info_j, STATUS_ADJ_EQ)) {
-		change = check_ineq_adj_eq(info_j, info_i);
-	} else if (any_ineq(info_i, STATUS_ADJ_INEQ) ||
-		   any_ineq(info_j, STATUS_ADJ_INEQ)) {
-		change = check_adj_ineq(info_i, info_j);
+	} else if (any_eq(stat_i, STATUS_ADJ_EQ)) {
+		change = check_eq_adj_eq(stat_i, &stat_j);
+	} else if (any_eq(&stat_j, STATUS_ADJ_EQ)) {
+		change = check_eq_adj_eq(&stat_j, stat_i);
+	} else if (any_eq(stat_i, STATUS_ADJ_INEQ) ||
+		   any_eq(&stat_j, STATUS_ADJ_INEQ)) {
+		change = check_adj_eq(stat_i, &stat_j);
+	} else if (any_ineq(stat_i, STATUS_ADJ_EQ)) {
+		change = check_ineq_adj_eq(stat_i, &stat_j);
+	} else if (any_ineq(&stat_j, STATUS_ADJ_EQ)) {
+		change = check_ineq_adj_eq(&stat_j, stat_i);
+	} else if (any_ineq(stat_i, STATUS_ADJ_INEQ) ||
+		   any_ineq(&stat_j, STATUS_ADJ_INEQ)) {
+		change = check_adj_ineq(stat_i, &stat_j);
 	} else {
-		if (!any_eq(info_i, STATUS_CUT) &&
-		    !any_eq(info_j, STATUS_CUT))
-			change = check_facets(info_i, info_j);
+		if (!any_eq(stat_i, STATUS_CUT) &&
+		    !any_eq(&stat_j, STATUS_CUT))
+			change = check_facets(stat_i, &stat_j);
 		if (change == isl_change_none)
-			change = check_wrap(info_i, info_j);
+			change = check_wrap(stat_i, &stat_j);
 	}
 
 done:
-	clear_status(info_i);
-	clear_status(info_j);
+	clear_status(&stat_i->stat);
+	clear_status(&stat_j.stat);
 	return change;
 error:
-	clear_status(info_i);
-	clear_status(info_j);
+	clear_status(&stat_i->stat);
+	clear_status(&stat_j.stat);
 	return isl_change_error;
 }
 
@@ -2699,9 +2756,10 @@ error:
 static enum isl_change coalesce_local_pair(int i, int j,
 	struct isl_coalesce_info *info)
 {
-	init_status(&info[i]);
-	init_status(&info[j]);
-	return coalesce_local_pair_reuse(&info[i], &info[j]);
+	struct isl_coalesce_info_stat stat_i = { &info[i] };
+
+	init_status(&stat_i.stat);
+	return coalesce_local_pair_reuse(&stat_i, &info[j]);
 }
 
 /* Shift the integer division at position "div" of the basic map
@@ -3123,13 +3181,14 @@ struct isl_expanded {
  * into explicit equality constraints to ensure both sides
  * of the equality constraints are taken into account.
  *
- * The information in info->ineq is thrown away because it was
+ * The information in stat->ineq is thrown away because it was
  * computed in terms of div constraints, while some of those
  * have now been replaced by these pairs of inequality constraints.
  */
-static isl_stat fix_constant_divs(struct isl_coalesce_info *info,
+static isl_stat fix_constant_divs(struct isl_coalesce_info_stat *stat,
 	int n, struct isl_expanded *expanded)
 {
+	struct isl_coalesce_info *info = stat->info;
 	unsigned o_div;
 	int i;
 	isl_vec *ineq;
@@ -3166,8 +3225,8 @@ static isl_stat fix_constant_divs(struct isl_coalesce_info *info,
 
 	isl_vec_free(ineq);
 
-	clear_status(info);
-	init_status(info);
+	clear_status(&stat->stat);
+	init_status(&stat->stat);
 
 	info->bmap = isl_tab_make_equalities_explicit(info->tab, info->bmap,
 								NULL);
@@ -3176,38 +3235,39 @@ static isl_stat fix_constant_divs(struct isl_coalesce_info *info,
 }
 
 /* Insert the "n" integer division variables "expanded"
- * into info->tab and info->bmap and
- * update info->ineq with respect to the redundant constraints
+ * into stat->info->tab and stat->info->bmap and
+ * update stat->ineq with respect to the redundant constraints
  * in the resulting tableau.
- * "bmap" contains the result of this insertion in info->bmap,
- * while info->bmap is the original version
+ * "bmap" contains the result of this insertion in stat->info->bmap,
+ * while stat->info->bmap is the original version
  * of "bmap", i.e., the one that corresponds to the current
- * state of info->tab.  The number of constraints in info->bmap
+ * state of stat->info->tab.  The number of constraints in stat->info->bmap
  * is assumed to be the same as the number of constraints
- * in info->tab.  This is required to be able to detect
+ * in stat->info->tab.  This is required to be able to detect
  * the extra constraints in "bmap".
  *
  * In particular, introduce extra variables corresponding
  * to the extra integer divisions and add the div constraints
- * that were added to "bmap" after info->tab was created
- * from info->bmap.
+ * that were added to "bmap" after stat->info->tab was created
+ * from stat->info->bmap.
  * Furthermore, check if these extra integer divisions happen
- * to attain a fixed integer value in info->tab.
+ * to attain a fixed integer value in stat->info->tab.
  * If so, replace the corresponding div constraints by pairs
  * of inequality constraints that fix these
  * integer divisions to their single integer values.
- * Replace info->bmap by "bmap" to match the changes to info->tab.
- * info->ineq was computed without a tableau and therefore
+ * Replace stat->info->bmap by "bmap" to match the changes to stat->info->tab.
+ * stat->ineq was computed without a tableau and therefore
  * does not take into account the redundant constraints
  * in the tableau.  Mark them here.
  * There is no need to check the newly added div constraints
  * since they cannot be redundant.
  * The redundancy check is not performed when constants have been discovered
- * since info->ineq is completely thrown away in this case.
+ * since stat->ineq is completely thrown away in this case.
  */
-static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
+static isl_stat tab_insert_divs(struct isl_coalesce_info_stat *stat,
 	int n, struct isl_expanded *expanded, __isl_take isl_basic_map *bmap)
 {
+	struct isl_coalesce_info *info = stat->info;
 	int i;
 	isl_size n_ineq;
 	struct isl_tab_undo *snap;
@@ -3259,7 +3319,7 @@ static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
 		if (!info->bmap)
 			return isl_stat_error;
 
-		return fix_constant_divs(info, n, expanded);
+		return fix_constant_divs(stat, n, expanded);
 	}
 
 	for (i = 0; i < n_ineq; ++i) {
@@ -3269,7 +3329,7 @@ static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
 		if (red < 0)
 			return isl_stat_error;
 		if (red)
-			info->ineq[i] = STATUS_REDUNDANT;
+			stat->stat.ineq[i] = STATUS_REDUNDANT;
 	}
 
 	return isl_stat_ok;
@@ -3278,22 +3338,24 @@ error:
 	return isl_stat_error;
 }
 
-/* Expand info->tab and info->bmap in the same way "bmap" was expanded
+/* Expand stat->info->tab and stat->info->bmap in the same way "bmap"
+ * was expanded
  * in isl_basic_map_expand_divs using the expansion "exp" and
- * update info->ineq with respect to the redundant constraints
- * in the resulting tableau. info->bmap is the original version
+ * update stat->ineq with respect to the redundant constraints
+ * in the resulting tableau.  stat->info->bmap is the original version
  * of "bmap", i.e., the one that corresponds to the current
- * state of info->tab.  The number of constraints in info->bmap
+ * state of stat->info->tab.  The number of constraints in stat->info->bmap
  * is assumed to be the same as the number of constraints
- * in info->tab.  This is required to be able to detect
+ * in stat->info->tab.  This is required to be able to detect
  * the extra constraints in "bmap".
  *
  * Extract the positions where extra local variables are introduced
  * from "exp" and call tab_insert_divs.
  */
-static isl_stat expand_tab(struct isl_coalesce_info *info, int *exp,
+static isl_stat expand_tab(struct isl_coalesce_info_stat *stat, int *exp,
 	__isl_take isl_basic_map *bmap)
 {
+	struct isl_coalesce_info *info = stat->info;
 	isl_ctx *ctx;
 	struct isl_expanded *expanded;
 	int i, j, k, n;
@@ -3328,7 +3390,7 @@ static isl_stat expand_tab(struct isl_coalesce_info *info, int *exp,
 	for (k = 0; k < extra_var; ++k)
 		isl_int_init(expanded[k].val);
 
-	r = tab_insert_divs(info, extra_var, expanded, bmap);
+	r = tab_insert_divs(stat, extra_var, expanded, bmap);
 
 	for (k = 0; k < extra_var; ++k)
 		isl_int_clear(expanded[k].val);
@@ -3340,40 +3402,40 @@ error:
 	return isl_stat_error;
 }
 
-/* Check if the union of the basic maps represented by "info_i" and "info_j"
+/* Check if the union of the basic maps represented by "stat_i" and "info_j"
  * can be represented by a single basic map,
- * after expanding the divs of "info_i" to match those of "info_j".
+ * after expanding the divs of "stat_i" to match those of "info_j".
  * If so, replace the pair by the single basic map and return
  * isl_change_drop_first, isl_change_drop_second or isl_change_fuse.
  * Otherwise, return isl_change_none.
  *
- * The caller has already checked for "info_j" being a subset of "info_i".
- * If some of the divs of "info_j" are unknown, then the expanded "info_i"
+ * stat_i->info->bmap has already been expanded and the result is passed in
+ * as "bmap" and the "eq" and "ineq" fields of "stat_i" reflect the status of
+ * the constraints of the expanded "bmap" with respect to info_j->tab.
+ * However, inequality constraints that are redundant in stat_i->info->tab
+ * have not yet been marked as such because no tableau was available.
+ *
+ * The caller has already checked for "info_j" being a subset of "stat_i".
+ * If some of the divs of "info_j" are unknown, then the expanded "stat_i"
  * will not have the corresponding div constraints.  The other patterns
  * therefore cannot apply.  Skip the computation in this case.
  *
  * The expansion is performed using the divs "div" and expansion "exp"
  * computed by the caller.
- * info_i->bmap has already been expanded and the result is passed in
- * as "bmap".
- * The "eq" and "ineq" fields of "info_i" reflect the status of
- * the constraints of the expanded "bmap" with respect to info_j->tab.
- * However, inequality constraints that are redundant in info_i->tab
- * have not yet been marked as such because no tableau was available.
  *
- * Replace info_i->bmap by "bmap" and expand info_i->tab as well,
- * updating info_i->ineq with respect to the redundant constraints.
- * Then try and coalesce the expanded "info_i" with "info_j",
- * reusing the information in info_i->eq and info_i->ineq.
+ * Replace stat_i->info->bmap by "bmap" and expand stat_i->info->tab as well,
+ * updating stat_i->stat.ineq with respect to the redundant constraints.
+ * Then try and coalesce the expanded "stat_i" with "info_j",
+ * reusing the information in stat_i->stat.eq and stat_i->stat.ineq.
  * If this does not result in any coalescing or if it results in "info_j"
  * getting dropped (which should not happen in practice, since the case
- * of "info_j" being a subset of "info_i" has already been checked by
- * the caller), then revert "info_i" to its original state.
+ * of "info_j" being a subset of "stat_i" has already been checked by
+ * the caller), then revert "stat_i" to its original state.
  */
 static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
-	struct isl_coalesce_info *info_i, struct isl_coalesce_info *info_j,
-	__isl_keep isl_mat *div, int *exp)
+	struct isl_coalesce_info_stat *stat_i, struct isl_coalesce_info *info_j,	__isl_keep isl_mat *div, int *exp)
 {
+	struct isl_coalesce_info *info_i = stat_i->info;
 	isl_bool known;
 	isl_basic_map *bmap_i;
 	struct isl_tab_undo *snap;
@@ -3381,21 +3443,20 @@ static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
 
 	known = isl_basic_map_divs_known(info_j->bmap);
 	if (known < 0 || !known) {
-		clear_status(info_i);
+		clear_status(&stat_i->stat);
 		isl_basic_map_free(bmap);
 		return known < 0 ? isl_change_error : isl_change_none;
 	}
 
 	bmap_i = isl_basic_map_copy(info_i->bmap);
 	snap = isl_tab_snap(info_i->tab);
-	if (expand_tab(info_i, exp, bmap) < 0)
+	if (expand_tab(stat_i, exp, bmap) < 0)
 		change = isl_change_error;
 
-	init_status(info_j);
 	if (change == isl_change_none)
-		change = coalesce_local_pair_reuse(info_i, info_j);
+		change = coalesce_local_pair_reuse(stat_i, info_j);
 	else
-		clear_status(info_i);
+		clear_status(&stat_i->stat);
 	if (change != isl_change_none && change != isl_change_drop_second) {
 		isl_basic_map_free(bmap_i);
 	} else {
@@ -3424,9 +3485,6 @@ static enum isl_change coalesce_expand_tab_divs(__isl_take isl_basic_map *bmap,
  * info_j->tab.
  *
  * If "info_i" is not equal to NULL, then "bmap" is equal to info_i->bmap.
- * In this case, the positions of the constraints of info_i->bmap
- * with respect to the basic map represented by "info_j" are stored
- * in "info_i".
  *
  * If the expanded "bmap" does not contain the basic map
  * represented by the tableau info_j->tab and if "info_i" is not NULL,
@@ -3437,12 +3495,13 @@ static enum isl_change coalesce_with_expanded_divs(
 	__isl_keep isl_basic_map *bmap, struct isl_coalesce_info *info_i,
 	struct isl_coalesce_info *info_j, __isl_keep isl_mat *div, int *exp)
 {
+	struct isl_coalesce_info_stat stat_i = { info_i };
 	enum isl_change change = isl_change_none;
 	struct isl_coalesce_info info_local;
 
 	if (!info_i)
-		info_i = &info_local;
-	init_status(info_i);
+		stat_i.info = &info_local;
+	init_status(&stat_i.stat);
 	bmap = isl_basic_map_copy(bmap);
 	bmap = isl_basic_map_expand_divs(bmap, isl_mat_copy(div), exp);
 	bmap = isl_basic_map_mark_final(bmap);
@@ -3451,32 +3510,33 @@ static enum isl_change coalesce_with_expanded_divs(
 		goto error;
 
 	info_local.bmap = bmap;
-	if (set_bmap_eq_status_in(info_i, bmap, info_j->tab) < 0)
+	if (set_bmap_eq_status_in(&stat_i.stat, bmap, info_j->tab) < 0)
 		goto error;
-	if (any_eq(info_i, STATUS_SEPARATE))
+	if (any_eq(&stat_i, STATUS_SEPARATE))
 		goto done;
 
-	if (set_bmap_ineq_status_in(info_i, bmap, NULL, info_j->tab) < 0)
+	if (set_bmap_ineq_status_in(&stat_i.stat, bmap, NULL, info_j->tab) < 0)
 		goto error;
-	if (any_ineq(info_i, STATUS_SEPARATE))
+	if (any_ineq(&stat_i, STATUS_SEPARATE))
 		goto done;
 
-	if (all(info_i->eq, 2 * bmap->n_eq, STATUS_VALID) &&
-	    all(info_i->ineq, bmap->n_ineq, STATUS_VALID)) {
+	if (all(stat_i.stat.eq, 2 * bmap->n_eq, STATUS_VALID) &&
+	    all(stat_i.stat.ineq, bmap->n_ineq, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
 	}
 
-	if (change == isl_change_none && info_i != &info_local)
-		return coalesce_expand_tab_divs(bmap, info_i, info_j, div, exp);
+	if (change == isl_change_none && info_i != NULL)
+		return coalesce_expand_tab_divs(bmap, &stat_i, info_j,
+								div, exp);
 
 done:
 	isl_basic_map_free(bmap);
-	clear_status(info_i);
+	clear_status(&stat_i.stat);
 	return change;
 error:
 	isl_basic_map_free(bmap);
-	clear_status(info_i);
+	clear_status(&stat_i.stat);
 	return isl_change_error;
 }
 
