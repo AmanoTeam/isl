@@ -44,6 +44,38 @@
 #define STATUS_ADJ_EQ	 	 5
 #define STATUS_ADJ_INEQ	 	 6
 
+/* Internal information associated to a basic map in a map
+ * that is to be coalesced by isl_map_coalesce.
+ *
+ * "bmap" is the basic map itself (or NULL if "removed" is set)
+ * "tab" is the corresponding tableau (or NULL if "removed" is set)
+ * "hull_hash" identifies the affine space in which "bmap" lives.
+ * "modified" is set if this basic map may not be identical
+ * to any of the basic maps in the input.
+ * "removed" is set if this basic map has been removed from the map
+ * "simplify" is set if this basic map may have some unknown integer
+ * divisions that were not present in the input basic maps.  The basic
+ * map should then be simplified such that we may be able to find
+ * a definition among the constraints.
+ *
+ * "eq" and "ineq" are only set if we are currently trying to coalesce
+ * this basic map with another basic map, in which case they represent
+ * the position of the inequalities of this basic map with respect to
+ * the other basic map.  The number of elements in the "eq" array
+ * is twice the number of equalities in the "bmap", corresponding
+ * to the two inequalities that make up each equality.
+ */
+struct isl_coalesce_info {
+	isl_basic_map *bmap;
+	struct isl_tab *tab;
+	uint32_t hull_hash;
+	int modified;
+	int removed;
+	int simplify;
+	int *eq;
+	int *ineq;
+};
+
 static int status_in(isl_int *ineq, struct isl_tab *tab)
 {
 	enum isl_ineq_type type = isl_tab_ineq_type(tab, ineq);
@@ -177,38 +209,6 @@ static int all(int *con, unsigned len, int status)
 	}
 	return 1;
 }
-
-/* Internal information associated to a basic map in a map
- * that is to be coalesced by isl_map_coalesce.
- *
- * "bmap" is the basic map itself (or NULL if "removed" is set)
- * "tab" is the corresponding tableau (or NULL if "removed" is set)
- * "hull_hash" identifies the affine space in which "bmap" lives.
- * "modified" is set if this basic map may not be identical
- * to any of the basic maps in the input.
- * "removed" is set if this basic map has been removed from the map
- * "simplify" is set if this basic map may have some unknown integer
- * divisions that were not present in the input basic maps.  The basic
- * map should then be simplified such that we may be able to find
- * a definition among the constraints.
- *
- * "eq" and "ineq" are only set if we are currently trying to coalesce
- * this basic map with another basic map, in which case they represent
- * the position of the inequalities of this basic map with respect to
- * the other basic map.  The number of elements in the "eq" array
- * is twice the number of equalities in the "bmap", corresponding
- * to the two inequalities that make up each equality.
- */
-struct isl_coalesce_info {
-	isl_basic_map *bmap;
-	struct isl_tab *tab;
-	uint32_t hull_hash;
-	int modified;
-	int removed;
-	int simplify;
-	int *eq;
-	int *ineq;
-};
 
 /* Is there any (half of an) equality constraint in the description
  * of the basic map represented by "info" that
