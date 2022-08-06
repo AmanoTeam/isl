@@ -126,25 +126,29 @@ error:
 	return NULL;
 }
 
-/* Compute the position of the inequalities of basic map "bmap_i"
- * (also represented by "tab_i", if not NULL) with respect to the basic map
- * represented by "tab_j".
+/* Set info->ineq to the positions of the inequalities of "bmap_i"
+ * (also represented by "tab_i", if not NULL)
+ * with respect to the basic map represented by "tab_j".
+ * If info->ineq has already been computed, then do not compute it again.
+ * Return isl_stat_error in case of failure.
  */
-static int *ineq_status_in(__isl_keep isl_basic_map *bmap_i,
-	struct isl_tab *tab_i, struct isl_tab *tab_j)
+static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
+	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_i,
+	struct isl_tab *tab_j)
 {
 	int k;
 	isl_size n_ineq;
-	int *ineq;
 	isl_ctx *ctx;
 
+	if (info->ineq)
+		return isl_stat_ok;
 	n_ineq = isl_basic_map_n_inequality(bmap_i);
 	if (n_ineq < 0)
-		return NULL;
+		return isl_stat_error;
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	ineq = isl_calloc_array(ctx, int, n_ineq);
-	if (!ineq)
-		return NULL;
+	info->ineq = isl_calloc_array(ctx, int, n_ineq);
+	if (n_ineq && !info->ineq)
+		return isl_stat_error;
 
 	for (k = 0; k < n_ineq; ++k) {
 		isl_bool red = isl_bool_false;
@@ -152,22 +156,19 @@ static int *ineq_status_in(__isl_keep isl_basic_map *bmap_i,
 		if (tab_i)
 			red = isl_tab_ineq_is_redundant(tab_i, k);
 		if (red < 0)
-			goto error;
+			return isl_stat_error;
 		if (red) {
-			ineq[k] = STATUS_REDUNDANT;
+			info->ineq[k] = STATUS_REDUNDANT;
 			continue;
 		}
-		ineq[k] = status_in(bmap_i->ineq[k], tab_j);
-		if (ineq[k] == STATUS_ERROR)
-			goto error;
-		if (ineq[k] == STATUS_SEPARATE)
+		info->ineq[k] = status_in(bmap_i->ineq[k], tab_j);
+		if (info->ineq[k] == STATUS_ERROR)
+			return isl_stat_error;
+		if (info->ineq[k] == STATUS_SEPARATE)
 			break;
 	}
 
-	return ineq;
-error:
-	free(ineq);
-	return NULL;
+	return isl_stat_ok;
 }
 
 static int any(int *con, unsigned len, int status)
@@ -2425,29 +2426,6 @@ static void set_eq_status_in(struct isl_coalesce_info *info,
 	if (info->eq)
 		return;
 	info->eq = eq_status_in(info->bmap, tab);
-}
-
-/* Set info->ineq to the positions of the inequalities of "bmap_i"
- * (also represented by "tab_i", if not NULL)
- * with respect to the basic map represented by "tab_j".
- * If info->ineq has already been computed, then do not compute it again.
- * Return isl_stat_error in case of failure.
- */
-static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
-	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_i,
-	struct isl_tab *tab_j)
-{
-	isl_size n_ineq;
-
-	if (info->ineq)
-		return isl_stat_ok;
-	n_ineq = isl_basic_map_n_inequality(bmap_i);
-	if (n_ineq < 0)
-		return isl_stat_error;
-	info->ineq = ineq_status_in(bmap_i, tab_i, tab_j);
-	if (n_ineq && !info->ineq)
-		return isl_stat_error;
-	return isl_stat_ok;
 }
 
 /* Set info->ineq to the positions of the inequalities of info->bmap
