@@ -130,6 +130,7 @@ error:
  * (also represented by "tab_i", if not NULL)
  * with respect to the basic map represented by "tab_j".
  * If info->ineq has already been computed, then do not compute it again.
+ * If there are no inequality constraints, then leave info->ineq unset (NULL).
  * Return isl_stat_error in case of failure.
  */
 static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
@@ -145,9 +146,11 @@ static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_info *info,
 	n_ineq = isl_basic_map_n_inequality(bmap_i);
 	if (n_ineq < 0)
 		return isl_stat_error;
+	if (n_ineq == 0)
+		return isl_stat_ok;
 	ctx = isl_basic_map_get_ctx(bmap_i);
 	info->ineq = isl_calloc_array(ctx, int, n_ineq);
-	if (n_ineq && !info->ineq)
+	if (!info->ineq)
 		return isl_stat_error;
 
 	for (k = 0; k < n_ineq; ++k) {
