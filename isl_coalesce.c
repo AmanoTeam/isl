@@ -90,44 +90,44 @@ static int status_in(isl_int *ineq, struct isl_tab *tab)
 	}
 }
 
-/* Compute the position of the equalities of basic map "bmap_i"
+/* Set info->eq to the positions of the equality constraints of "bmap_i"
  * with respect to the basic map represented by "tab_j".
+ * If info->eq has already been computed, then do not compute it again.
  * The resulting array has twice as many entries as the number
  * of equalities corresponding to the two inequalities to which
  * each equality corresponds.
+ * Return isl_stat_error in case of failure.
  */
-static int *eq_status_in(__isl_keep isl_basic_map *bmap_i,
-	struct isl_tab *tab_j)
+static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
+	__isl_keep isl_basic_map *bmap_i, struct isl_tab *tab_j)
 {
 	int k, l;
 	isl_size n_eq;
-	int *eq;
 	isl_ctx *ctx;
 	isl_size dim;
 
+	if (info->eq)
+		return isl_stat_ok;
 	dim = isl_basic_map_dim(bmap_i, isl_dim_all);
 	n_eq = isl_basic_map_n_equality(bmap_i);
 	if (dim < 0 || n_eq < 0)
-		return NULL;
+		return isl_stat_error;
 
 	ctx = isl_basic_map_get_ctx(bmap_i);
-	eq = isl_calloc_array(ctx, int, 2 * n_eq);
-	if (!eq)
-		return NULL;
+	info->eq = isl_calloc_array(ctx, int, 2 * n_eq);
+	if (n_eq && !info->eq)
+		return isl_stat_error;
 
 	for (k = 0; k < n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			isl_seq_neg(bmap_i->eq[k], bmap_i->eq[k], 1+dim);
-			eq[2 * k + l] = status_in(bmap_i->eq[k], tab_j);
-			if (eq[2 * k + l] == STATUS_ERROR)
-				goto error;
+			info->eq[2 * k + l] = status_in(bmap_i->eq[k], tab_j);
+			if (info->eq[2 * k + l] == STATUS_ERROR)
+				return isl_stat_error;
 		}
 	}
 
-	return eq;
-error:
-	free(eq);
-	return NULL;
+	return isl_stat_ok;
 }
 
 /* Set info->ineq to the positions of the inequalities of "bmap_i"
@@ -2421,27 +2421,6 @@ unbounded:
 static void init_status(struct isl_coalesce_info *info)
 {
 	info->eq = info->ineq = NULL;
-}
-
-/* Set info->eq to the positions of the equality constraints of "bmap"
- * with respect to the basic map represented by "tab".
- * If info->eq has already been computed, then do not compute it again.
- * Return isl_stat_error in case of failure.
- */
-static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
-	__isl_keep isl_basic_map *bmap, struct isl_tab *tab)
-{
-	isl_size n_eq;
-
-	if (info->eq)
-		return isl_stat_ok;
-	n_eq = isl_basic_map_n_equality(bmap);
-	if (n_eq < 0)
-		return isl_stat_error;
-	info->eq = eq_status_in(bmap, tab);
-	if (n_eq && !info->eq)
-		return isl_stat_error;
-	return isl_stat_ok;
 }
 
 /* Set info->eq to the positions of the equalities of info->bmap
