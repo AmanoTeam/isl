@@ -68,13 +68,18 @@ struct isl_coalesce_info {
 };
 
 /* The positions of the constraints of some basic map with respect to
- * some other basic map.  The number of elements in the "eq" array
- * is twice the number of equality constraints in the first basic map,
+ * some other basic map.  The number of entries in "ineq", i.e.,
+ * the number of inequality constraints in the first basic map
+ * is stored in "n_ineq".  The number of elements in the "eq" array
+ * is twice the number of equality constraints in this basic map (this number is
+ * stored in "n_eq"),
  * corresponding to the two inequality constraints that make up
  * each equality constraint.
  */
 struct isl_coalesce_stat {
+	unsigned n_eq;
 	int *eq;
+	unsigned n_ineq;
 	int *ineq;
 };
 
@@ -103,7 +108,8 @@ static int status_in(isl_int *ineq, struct isl_tab *tab)
 }
 
 /* Set stat->eq to the positions of the equality constraints of "bmap_i"
- * with respect to the basic map represented by "tab_j".
+ * with respect to the basic map represented by "tab_j" and
+ * set stat->n_eq to the number of equality constraints of "bmap_i".
  * If stat->eq has already been computed, then do not compute it again.
  * If there are no equality constraints, then leave stat->eq unset (NULL).
  * The resulting array has twice as many entries as the number
@@ -125,6 +131,7 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_stat *stat,
 	n_eq = isl_basic_map_n_equality(bmap_i);
 	if (dim < 0 || n_eq < 0)
 		return isl_stat_error;
+	stat->n_eq = n_eq;
 	if (n_eq == 0)
 		return isl_stat_ok;
 
@@ -147,7 +154,8 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_stat *stat,
 
 /* Set stat->ineq to the positions of the inequalities of "bmap_i"
  * (also represented by "tab_i", if not NULL)
- * with respect to the basic map represented by "tab_j".
+ * with respect to the basic map represented by "tab_j" and
+ * set stat->n_ineq to the number of inequality constraints of "bmap_i".
  * If stat->ineq has already been computed, then do not compute it again.
  * If there are no inequality constraints, then leave stat->ineq unset (NULL).
  * Return isl_stat_error in case of failure.
@@ -165,6 +173,7 @@ static isl_stat set_bmap_ineq_status_in(struct isl_coalesce_stat *stat,
 	n_ineq = isl_basic_map_n_inequality(bmap_i);
 	if (n_ineq < 0)
 		return isl_stat_error;
+	stat->n_ineq = n_ineq;
 	if (n_ineq == 0)
 		return isl_stat_ok;
 	ctx = isl_basic_map_get_ctx(bmap_i);
@@ -246,10 +255,7 @@ static int all(int *con, unsigned len, int status)
  */
 static int any_eq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_eq;
-
-	n_eq = isl_basic_map_n_equality(stat->info->bmap);
-	return any(stat->stat.eq, 2 * n_eq, status);
+	return any(stat->stat.eq, 2 * stat->stat.n_eq, status);
 }
 
 /* Is there any inequality constraint in the description
@@ -258,10 +264,7 @@ static int any_eq(struct isl_coalesce_info_stat *stat, int status)
  */
 static int any_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_ineq;
-
-	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
-	return any(stat->stat.ineq, n_ineq, status);
+	return any(stat->stat.ineq, stat->stat.n_ineq, status);
 }
 
 /* Return the position of the first half on an equality constraint
@@ -273,10 +276,7 @@ static int any_ineq(struct isl_coalesce_info_stat *stat, int status)
  */
 static int find_eq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_eq;
-
-	n_eq = isl_basic_map_n_equality(stat->info->bmap);
-	return find(stat->stat.eq, 2 * n_eq, status);
+	return find(stat->stat.eq, 2 * stat->stat.n_eq, status);
 }
 
 /* Return the position of the first inequality constraint in the description
@@ -286,10 +286,7 @@ static int find_eq(struct isl_coalesce_info_stat *stat, int status)
  */
 static int find_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_ineq;
-
-	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
-	return find(stat->stat.ineq, n_ineq, status);
+	return find(stat->stat.ineq, stat->stat.n_ineq, status);
 }
 
 /* Return the number of (halves of) equality constraints in the description
@@ -298,10 +295,7 @@ static int find_ineq(struct isl_coalesce_info_stat *stat, int status)
  */
 static int count_eq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_eq;
-
-	n_eq = isl_basic_map_n_equality(stat->info->bmap);
-	return count(stat->stat.eq, 2 * n_eq, status);
+	return count(stat->stat.eq, 2 * stat->stat.n_eq, status);
 }
 
 /* Return the number of inequality constraints in the description
@@ -310,10 +304,7 @@ static int count_eq(struct isl_coalesce_info_stat *stat, int status)
  */
 static int count_ineq(struct isl_coalesce_info_stat *stat, int status)
 {
-	isl_size n_ineq;
-
-	n_ineq = isl_basic_map_n_inequality(stat->info->bmap);
-	return count(stat->stat.ineq, n_ineq, status);
+	return count(stat->stat.ineq, stat->stat.n_ineq, status);
 }
 
 /* Are all non-redundant constraints of the basic map represented by "stat"
@@ -323,7 +314,7 @@ static int all_valid_or_cut(struct isl_coalesce_info_stat *stat)
 {
 	int i;
 
-	for (i = 0; i < 2 * stat->info->bmap->n_eq; ++i) {
+	for (i = 0; i < 2 * stat->stat.n_eq; ++i) {
 		if (stat->stat.eq[i] == STATUS_REDUNDANT)
 			continue;
 		if (stat->stat.eq[i] == STATUS_VALID)
@@ -333,7 +324,7 @@ static int all_valid_or_cut(struct isl_coalesce_info_stat *stat)
 		return 0;
 	}
 
-	for (i = 0; i < stat->info->bmap->n_ineq; ++i) {
+	for (i = 0; i < stat->stat.n_ineq; ++i) {
 		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
 			continue;
 		if (stat->stat.ineq[i] == STATUS_VALID)
@@ -470,7 +461,7 @@ static __isl_give isl_basic_map *add_valid_constraints(
 	if (!bmap)
 		return NULL;
 
-	for (k = 0; k < info->bmap->n_eq; ++k) {
+	for (k = 0; k < stat->stat.n_eq; ++k) {
 		if (stat->stat.eq[2 * k] == STATUS_VALID &&
 		    stat->stat.eq[2 * k + 1] == STATUS_VALID) {
 			l = isl_basic_map_alloc_equality(bmap);
@@ -490,7 +481,7 @@ static __isl_give isl_basic_map *add_valid_constraints(
 		}
 	}
 
-	for (k = 0; k < info->bmap->n_ineq; ++k) {
+	for (k = 0; k < stat->stat.n_ineq; ++k) {
 		if (stat->stat.ineq[k] != STATUS_VALID)
 			continue;
 		l = isl_basic_map_alloc_inequality(bmap);
@@ -579,8 +570,8 @@ static enum isl_change fuse(struct isl_coalesce_info_stat *stat_i,
 		return fuse(stat_j, stat_i, extra, detect_equalities,
 				check_number);
 
-	n_eq = info_i->bmap->n_eq + info_j->bmap->n_eq;
-	n_ineq = info_i->bmap->n_ineq + info_j->bmap->n_ineq;
+	n_eq = stat_i->stat.n_eq + stat_j->stat.n_eq;
+	n_ineq = stat_i->stat.n_ineq + stat_j->stat.n_ineq;
 	fused = isl_basic_map_alloc_space(isl_space_copy(info_i->bmap->dim),
 		    info_i->bmap->n_div, n_eq, n_eq + n_ineq + extra_rows);
 	fused = add_valid_constraints(fused, stat_i, 1 + total);
@@ -696,12 +687,12 @@ static enum isl_change check_facets(struct isl_coalesce_info_stat *stat_i,
 		return isl_change_error;
 	snap2 = isl_tab_snap(info_i->tab);
 
-	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
+	for (k = 0; k < stat_i->stat.n_ineq; ++k) {
 		if (stat_i->stat.ineq[k] != STATUS_CUT)
 			continue;
 		if (isl_tab_ineq_select_facet(info_i->tab, k) < 0)
 			return isl_change_error;
-		for (l = 0; l < info_j->bmap->n_ineq; ++l) {
+		for (l = 0; l < stat_j->stat.n_ineq; ++l) {
 			int stat;
 			if (stat_j->stat.ineq[l] != STATUS_CUT)
 				continue;
@@ -713,11 +704,11 @@ static enum isl_change check_facets(struct isl_coalesce_info_stat *stat_i,
 		}
 		if (isl_tab_rollback(info_i->tab, snap2) < 0)
 			return isl_change_error;
-		if (l < info_j->bmap->n_ineq)
+		if (l < stat_j->stat.n_ineq)
 			break;
 	}
 
-	if (k < info_i->bmap->n_ineq) {
+	if (k < stat_i->stat.n_ineq) {
 		if (isl_tab_rollback(info_i->tab, snap) < 0)
 			return isl_change_error;
 		return isl_change_none;
@@ -742,7 +733,7 @@ static isl_bool contains(struct isl_coalesce_info_stat *stat,
 	dim = isl_basic_map_dim(bmap, isl_dim_all);
 	if (dim < 0)
 		return isl_bool_error;
-	for (k = 0; k < bmap->n_eq; ++k) {
+	for (k = 0; k < stat->stat.n_eq; ++k) {
 		int res;
 		isl_seq_neg(bmap->eq[k], bmap->eq[k], 1 + dim);
 		res = status_in(bmap->eq[k], tab);
@@ -758,7 +749,7 @@ static isl_bool contains(struct isl_coalesce_info_stat *stat,
 			return isl_bool_false;
 	}
 
-	for (k = 0; k < bmap->n_ineq; ++k) {
+	for (k = 0; k < stat->stat.n_ineq; ++k) {
 		int res;
 		if (stat->stat.ineq[k] == STATUS_REDUNDANT)
 			continue;
@@ -832,7 +823,7 @@ static enum isl_change is_adj_ineq_extension_with_wraps(
 	struct isl_coalesce_info *info_i = stat_i->info;
 	struct isl_coalesce_info *info_j = stat_j->info;
 	struct isl_tab_undo *snap;
-	isl_size n_eq_i, n_ineq_j, n_extra;
+	isl_size n_eq_i, n_extra;
 	isl_size total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	isl_stat r;
 	isl_bool super;
@@ -841,12 +832,12 @@ static enum isl_change is_adj_ineq_extension_with_wraps(
 		return isl_change_error;
 
 	n_eq_i = isl_basic_map_n_equality(info_i->bmap);
-	n_ineq_j = isl_basic_map_n_inequality(info_j->bmap);
 	n_extra = isl_mat_rows(extra);
-	if (n_eq_i < 0 || n_ineq_j < 0 || n_extra < 0)
+	if (n_eq_i < 0 || n_extra < 0)
 		return isl_change_error;
 
-	if (isl_tab_extend_cons(info_i->tab, 1 + n_ineq_j + n_extra) < 0)
+	if (isl_tab_extend_cons(info_i->tab,
+				1 + stat_j->stat.n_ineq + n_extra) < 0)
 		return isl_change_error;
 
 	snap = isl_tab_snap(info_i->tab);
@@ -862,7 +853,7 @@ static enum isl_change is_adj_ineq_extension_with_wraps(
 	if (r < 0)
 		return isl_change_error;
 
-	for (k = 0; k < n_ineq_j; ++k) {
+	for (k = 0; k < stat_j->stat.n_ineq; ++k) {
 		if (stat_j->stat.ineq[k] != STATUS_VALID)
 			continue;
 		if (isl_tab_add_ineq(info_i->tab, info_j->bmap->ineq[k]) < 0)
@@ -1072,7 +1063,7 @@ static isl_stat tighten_on_relaxed_facet(struct isl_coalesce_info_stat *stat,
 	for (i = 0; i < total; ++i)
 		affected[i] = not_unique_unit_row(T, 1 + i);
 
-	for (i = 0; i < info->bmap->n_ineq; ++i) {
+	for (i = 0; i < stat->stat.n_ineq; ++i) {
 		isl_bool handle;
 		if (any(relaxed, n, i))
 			continue;
@@ -1280,7 +1271,7 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
 		return isl_stat_error;
 	isl_int_init(max_k);
 
-	for (k = 0; k < info->bmap->n_eq; ++k) {
+	for (k = 0; k < stat->stat.n_eq; ++k) {
 		if (stat->stat.eq[2 * k] == STATUS_VALID &&
 		    stat->stat.eq[2 * k + 1] == STATUS_VALID)
 			continue;
@@ -1289,7 +1280,7 @@ static isl_stat wraps_update_max(struct isl_wraps *wraps,
 			isl_int_set(wraps->max, max_k);
 	}
 
-	for (k = 0; k < info->bmap->n_ineq; ++k) {
+	for (k = 0; k < stat->stat.n_ineq; ++k) {
 		if (stat->stat.ineq[k] == STATUS_VALID ||
 		    stat->stat.ineq[k] == STATUS_REDUNDANT)
 			continue;
@@ -1447,7 +1438,7 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 
 	w = wraps->mat->n_row;
 
-	for (l = 0; l < bmap->n_ineq; ++l) {
+	for (l = 0; l < stat->stat.n_ineq; ++l) {
 		isl_bool red;
 		int is_valid = stat->stat.ineq[l] == STATUS_VALID;
 		if ((!add_valid && is_valid) ||
@@ -1471,7 +1462,7 @@ static isl_stat add_selected_wraps(struct isl_wraps *wraps,
 		if (added)
 			++w;
 	}
-	for (l = 0; l < bmap->n_eq; ++l) {
+	for (l = 0; l < stat->stat.n_eq; ++l) {
 		if (isl_seq_is_neg(bound, bmap->eq[l], len))
 			continue;
 		if (isl_seq_eq(bound, bmap->eq[l], len))
@@ -1586,12 +1577,8 @@ static isl_bool has_redundant_cuts(struct isl_coalesce_info_stat *stat)
 {
 	struct isl_coalesce_info *info = stat->info;
 	int l;
-	isl_size n_ineq;
 
-	n_ineq = isl_basic_map_n_inequality(info->bmap);
-	if (n_ineq < 0)
-		return isl_bool_error;
-	for (l = 0; l < n_ineq; ++l) {
+	for (l = 0; l < stat->stat.n_ineq; ++l) {
 		isl_bool red;
 
 		if (stat->stat.ineq[l] != STATUS_CUT)
@@ -1881,8 +1868,8 @@ static enum isl_change can_wrap_in_facet(struct isl_coalesce_info_stat *stat_i,
 	set_i = set_from_updated_bmap(info_i);
 	set_j = set_from_updated_bmap(info_j);
 	ctx = isl_basic_map_get_ctx(info_i->bmap);
-	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
-				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
+	mat = isl_mat_alloc(ctx, 2 * (stat_i->stat.n_eq + stat_j->stat.n_eq) +
+				    stat_i->stat.n_ineq + stat_j->stat.n_ineq,
 				    1 + total);
 	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
@@ -2008,7 +1995,7 @@ static enum isl_change try_wrap_in_facets(
 
 	snap = isl_tab_snap(info_j->tab);
 
-	for (k = 0; k < info_i->bmap->n_eq; ++k) {
+	for (k = 0; k < stat_i->stat.n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			if (stat_i->stat.eq[2 * k + l] != STATUS_CUT)
 				continue;
@@ -2027,7 +2014,7 @@ static enum isl_change try_wrap_in_facets(
 		}
 	}
 
-	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
+	for (k = 0; k < stat_i->stat.n_ineq; ++k) {
 		if (stat_i->stat.ineq[k] != STATUS_CUT)
 			continue;
 		w = wraps->mat->n_row++;
@@ -2073,7 +2060,7 @@ static enum isl_change wrap_in_facets(struct isl_coalesce_info_stat *stat_i,
 	if (isl_tab_extend_cons(info_j->tab, 1) < 0)
 		return isl_change_error;
 
-	max_wrap = 1 + 2 * info_j->bmap->n_eq + info_j->bmap->n_ineq;
+	max_wrap = 1 + 2 * stat_j->stat.n_eq + stat_j->stat.n_ineq;
 	max_wrap *= n;
 
 	set_i = set_from_updated_bmap(info_i);
@@ -2191,7 +2178,7 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info_stat *stat_i,
 	total = isl_basic_map_dim(info_i->bmap, isl_dim_all);
 	if (total < 0)
 		return isl_change_error;
-	for (k = 0; k < info_i->bmap->n_eq; ++k) {
+	for (k = 0; k < stat_i->stat.n_eq; ++k) {
 		for (l = 0; l < 2; ++l) {
 			enum isl_ineq_type type;
 
@@ -2213,7 +2200,7 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info_stat *stat_i,
 		}
 	}
 
-	for (k = 0; k < info_i->bmap->n_ineq; ++k) {
+	for (k = 0; k < stat_i->stat.n_ineq; ++k) {
 		enum isl_ineq_type type;
 
 		if (stat_i->stat.ineq[k] != STATUS_CUT)
@@ -2258,7 +2245,7 @@ static isl_bool all_cut_by_one(struct isl_coalesce_info_stat *stat_i,
 	int l, n;
 
 	n = 0;
-	for (l = 0; l < info_i->bmap->n_ineq; ++l) {
+	for (l = 0; l < stat_i->stat.n_ineq; ++l) {
 		enum isl_ineq_type type;
 
 		if (stat_i->stat.ineq[l] != STATUS_CUT)
@@ -2450,8 +2437,8 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info_stat *stat_i,
 	set_i = set_from_updated_bmap(info_i);
 	set_j = set_from_updated_bmap(info_j);
 	ctx = isl_basic_map_get_ctx(info_i->bmap);
-	mat = isl_mat_alloc(ctx, 2 * (info_i->bmap->n_eq + info_j->bmap->n_eq) +
-				    info_i->bmap->n_ineq + info_j->bmap->n_ineq,
+	mat = isl_mat_alloc(ctx, 2 * (stat_i->stat.n_eq + stat_j->stat.n_eq) +
+				    stat_i->stat.n_ineq + stat_j->stat.n_ineq,
 				    1 + total);
 	if (wraps_init(&wraps, mat, stat_i, stat_j) < 0)
 		goto error;
@@ -2549,7 +2536,7 @@ static int all_ineq_valid_or_single_adj_ineq(
 	int i;
 	int k = -1;
 
-	for (i = 0; i < stat->info->bmap->n_ineq; ++i) {
+	for (i = 0; i < stat->stat.n_ineq; ++i) {
 		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
 			continue;
 		if (stat->stat.ineq[i] == STATUS_VALID)
@@ -2582,7 +2569,7 @@ static enum isl_change separating_equality(
 {
 	enum isl_change change = isl_change_none;
 
-	if (all(stat_j->stat.eq, 2 * stat_j->info->bmap->n_eq, STATUS_VALID) &&
+	if (all(stat_j->stat.eq, 2 * stat_j->stat.n_eq, STATUS_VALID) &&
 	    all_ineq_valid_or_single_adj_ineq(stat_j))
 		change = is_adj_ineq_extension(stat_j, stat_i);
 
@@ -2706,12 +2693,12 @@ static enum isl_change coalesce_local_pair_reuse(
 	if (any_eq(&stat_j, STATUS_SEPARATE))
 		return separating_equality(&stat_j, stat_i);
 
-	if (all(stat_i->stat.eq, 2 * info_i->bmap->n_eq, STATUS_VALID) &&
-	    all(stat_i->stat.ineq, info_i->bmap->n_ineq, STATUS_VALID)) {
+	if (all(stat_i->stat.eq, 2 * stat_i->stat.n_eq, STATUS_VALID) &&
+	    all(stat_i->stat.ineq, stat_i->stat.n_ineq, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
-	} else if (all(stat_j.stat.eq, 2 * info_j->bmap->n_eq, STATUS_VALID) &&
-		   all(stat_j.stat.ineq, info_j->bmap->n_ineq, STATUS_VALID)) {
+	} else if (all(stat_j.stat.eq, 2 * stat_j.stat.n_eq, STATUS_VALID) &&
+		   all(stat_j.stat.ineq, stat_j.stat.n_ineq, STATUS_VALID)) {
 		drop(info_i);
 		change = isl_change_drop_first;
 	} else if (any_eq(stat_i, STATUS_ADJ_EQ)) {
@@ -3518,8 +3505,8 @@ static enum isl_change coalesce_with_expanded_divs(
 	if (any_ineq(&stat_i, STATUS_SEPARATE))
 		goto done;
 
-	if (all(stat_i.stat.eq, 2 * bmap->n_eq, STATUS_VALID) &&
-	    all(stat_i.stat.ineq, bmap->n_ineq, STATUS_VALID)) {
+	if (all(stat_i.stat.eq, 2 * stat_i.stat.n_eq, STATUS_VALID) &&
+	    all(stat_i.stat.ineq, stat_i.stat.n_ineq, STATUS_VALID)) {
 		drop(info_j);
 		change = isl_change_drop_second;
 	}
