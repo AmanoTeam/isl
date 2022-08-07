@@ -93,6 +93,7 @@ static int status_in(isl_int *ineq, struct isl_tab *tab)
 /* Set info->eq to the positions of the equality constraints of "bmap_i"
  * with respect to the basic map represented by "tab_j".
  * If info->eq has already been computed, then do not compute it again.
+ * If there are no equality constraints, then leave info->eq unset (NULL).
  * The resulting array has twice as many entries as the number
  * of equalities corresponding to the two inequalities to which
  * each equality corresponds.
@@ -112,10 +113,12 @@ static isl_stat set_bmap_eq_status_in(struct isl_coalesce_info *info,
 	n_eq = isl_basic_map_n_equality(bmap_i);
 	if (dim < 0 || n_eq < 0)
 		return isl_stat_error;
+	if (n_eq == 0)
+		return isl_stat_ok;
 
 	ctx = isl_basic_map_get_ctx(bmap_i);
 	info->eq = isl_calloc_array(ctx, int, 2 * n_eq);
-	if (n_eq && !info->eq)
+	if (!info->eq)
 		return isl_stat_error;
 
 	for (k = 0; k < n_eq; ++k) {
