@@ -1769,11 +1769,11 @@ static enum isl_change check_adj_ineq(int i, int j,
 	return isl_change_none;
 }
 
-/* Given a basic set i with a constraint k that is adjacent to
- * basic set j, check if we can wrap
+/* Given a basic map i with a constraint k that is adjacent to
+ * basic map j, check if we can wrap
  * both the facet corresponding to k (if "wrap_facet" is set) and basic map j
  * (always) around their ridges to include the other set.
- * If so, replace the pair of basic sets by their union.
+ * If so, replace the pair of basic maps by their union.
  *
  * All constraints of i (except k) are assumed to be valid or
  * cut constraints for j.
