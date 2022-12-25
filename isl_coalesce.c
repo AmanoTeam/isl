@@ -1462,7 +1462,7 @@ static isl_stat add_wraps(struct isl_wraps *wraps,
 }
 
 /* Check if the constraints in "wraps" from "first" until the last
- * are all valid for the basic set represented by "tab",
+ * are all valid for the basic map represented by "tab",
  * dropping the invalid constraints if "keep" is set and
  * marking the wrapping as failed if "keep" is not set and
  * any constraint turns out to be invalid.
