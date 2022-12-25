@@ -2027,7 +2027,7 @@ static enum isl_ineq_type type_of_relaxed(struct isl_tab *tab, isl_int *ineq)
 	return type;
 }
 
-/* Given two basic sets i and j,
+/* Given two basic maps i and j,
  * check if relaxing all the cut constraints of i by one turns
  * them into valid constraint for j and check if we can wrap in
  * the bits that are sticking out.
