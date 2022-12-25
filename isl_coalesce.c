@@ -2143,7 +2143,7 @@ static enum isl_change can_wrap_in_set(int i, int j,
 }
 
 /* Check if either i or j has only cut constraints that can
- * be used to wrap in (a facet of) the other basic set.
+ * be used to wrap in (a facet of) the other basic map.
  * if so, replace the pair by their union.
  */
 static enum isl_change check_wrap(int i, int j, struct isl_coalesce_info *info)
