@@ -3382,6 +3382,7 @@ static int propagate_equalities(struct isl_context_gbr *cgbr,
 	for (i = first; i < cgbr->tab->bmap->n_ineq; i += 2) {
 		int j;
 		int r;
+		int con;
 		struct isl_tab_undo *snap;
 		snap = isl_tab_snap(tab);
 
@@ -3390,10 +3391,10 @@ static int propagate_equalities(struct isl_context_gbr *cgbr,
 			    cgbr->tab->bmap->ineq[i] + 1 + tab->n_param,
 			    tab->n_div);
 
-		r = isl_tab_add_row(tab, eq->el);
-		if (r < 0)
+		con = isl_tab_add_row(tab, eq->el);
+		if (con < 0)
 			goto error;
-		r = tab->con[r].index;
+		r = tab->con[con].index;
 		j = last_non_zero_var_col(tab, tab->mat->row[r] + 2 + tab->M);
 		if (j < 0 || j < tab->n_dead ||
 		    !isl_int_is_one(tab->mat->row[r][0]) ||
