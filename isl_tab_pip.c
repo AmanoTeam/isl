@@ -1530,25 +1530,28 @@ static struct isl_tab *add_lexmin_valid_eq(struct isl_tab *tab, isl_int *eq)
 {
 	int i;
 	int r;
+	int con;
 
 	if (!tab)
 		return NULL;
-	r = isl_tab_add_row(tab, eq);
-	if (r < 0)
+	con = isl_tab_add_row(tab, eq);
+	if (con < 0)
 		goto error;
 
-	r = tab->con[r].index;
+	r = tab->con[con].index;
 	i = last_var_col_or_int_par_col(tab, r);
 	if (i < 0) {
-		tab->con[r].is_nonneg = 1;
-		if (isl_tab_push_var(tab, isl_tab_undo_nonneg, &tab->con[r]) < 0)
+		tab->con[con].is_nonneg = 1;
+		if (isl_tab_push_var(tab, isl_tab_undo_nonneg,
+					&tab->con[con]) < 0)
 			goto error;
 		isl_seq_neg(eq, eq, 1 + tab->n_var);
-		r = isl_tab_add_row(tab, eq);
-		if (r < 0)
+		con = isl_tab_add_row(tab, eq);
+		if (con < 0)
 			goto error;
-		tab->con[r].is_nonneg = 1;
-		if (isl_tab_push_var(tab, isl_tab_undo_nonneg, &tab->con[r]) < 0)
+		tab->con[con].is_nonneg = 1;
+		if (isl_tab_push_var(tab, isl_tab_undo_nonneg,
+					&tab->con[con]) < 0)
 			goto error;
 	} else {
 		if (isl_tab_pivot(tab, r, i) < 0)
