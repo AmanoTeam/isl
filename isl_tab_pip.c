@@ -1530,7 +1530,7 @@ static struct isl_tab *add_lexmin_valid_eq(struct isl_tab *tab, isl_int *eq)
 {
 	int i;
 	int r;
-	int con;
+	isl_size con;
 
 	if (!tab)
 		return NULL;
@@ -1611,7 +1611,7 @@ static int is_parametric_constant(struct isl_tab *tab, int row)
 static int add_lexmin_eq(struct isl_tab *tab, isl_int *eq) WARN_UNUSED;
 static int add_lexmin_eq(struct isl_tab *tab, isl_int *eq)
 {
-	int r1, r2;
+	isl_size r1, r2;
 	int row;
 	struct isl_tab_undo *snap;
 
@@ -1689,7 +1689,7 @@ static int add_lexmin_eq(struct isl_tab *tab, isl_int *eq)
  */
 static struct isl_tab *add_lexmin_ineq(struct isl_tab *tab, isl_int *ineq)
 {
-	int r;
+	isl_size r;
 
 	if (!tab)
 		return NULL;
@@ -3382,7 +3382,7 @@ static int propagate_equalities(struct isl_context_gbr *cgbr,
 	for (i = first; i < cgbr->tab->bmap->n_ineq; i += 2) {
 		int j;
 		int r;
-		int con;
+		isl_size con;
 		struct isl_tab_undo *snap;
 		snap = isl_tab_snap(tab);
 

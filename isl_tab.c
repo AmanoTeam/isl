@@ -1827,7 +1827,7 @@ int isl_tab_insert_var(struct isl_tab *tab, int r)
  * If tab->M is set, then, internally, each variable x is represented
  * as x' - M.  We then also need no subtract k d_r from the coefficient of M.
  */
-int isl_tab_add_row(struct isl_tab *tab, isl_int *line)
+isl_size isl_tab_add_row(struct isl_tab *tab, isl_int *line)
 {
 	int i;
 	isl_size r;
@@ -1837,7 +1837,7 @@ int isl_tab_add_row(struct isl_tab *tab, isl_int *line)
 
 	r = isl_tab_allocate_con(tab);
 	if (r < 0)
-		return -1;
+		return isl_size_error;
 
 	isl_int_init(a);
 	isl_int_init(b);
@@ -1913,7 +1913,7 @@ static isl_stat drop_col(struct isl_tab *tab, int col)
  */
 isl_stat isl_tab_add_ineq(struct isl_tab *tab, isl_int *ineq)
 {
-	int r;
+	isl_size r;
 	int sgn;
 	isl_int cst;
 
@@ -2010,7 +2010,7 @@ static struct isl_tab *add_eq(struct isl_tab *tab, isl_int *eq)
 {
 	int i;
 	int r;
-	int con;
+	isl_size con;
 
 	if (!tab)
 		return NULL;
@@ -2064,7 +2064,7 @@ int isl_tab_add_valid_eq(struct isl_tab *tab, isl_int *eq)
 {
 	struct isl_tab_var *var;
 	int r;
-	int con;
+	isl_size con;
 
 	if (!tab)
 		return -1;
@@ -2129,7 +2129,7 @@ isl_stat isl_tab_add_eq(struct isl_tab *tab, isl_int *eq)
 {
 	struct isl_tab_undo *snap = NULL;
 	struct isl_tab_var *var;
-	int r;
+	isl_size r;
 	int row;
 	int sgn;
 	isl_int cst;
@@ -2484,7 +2484,7 @@ struct isl_tab *isl_tab_from_recession_cone(__isl_keep isl_basic_set *bset,
 			goto done;
 	}
 	for (i = 0; i < bset->n_ineq; ++i) {
-		int r;
+		isl_size r;
 		isl_int_swap(bset->ineq[i][offset], cst);
 		r = isl_tab_add_row(tab, bset->ineq[i] + offset);
 		isl_int_swap(bset->ineq[i][offset], cst);
@@ -3463,7 +3463,7 @@ enum isl_lp_result isl_tab_min(struct isl_tab *tab,
 	isl_int *f, isl_int denom, isl_int *opt, isl_int *opt_denom,
 	unsigned flags)
 {
-	int r;
+	isl_size r;
 	enum isl_lp_result res = isl_lp_ok;
 	struct isl_tab_var *var;
 	struct isl_tab_undo *snap;
@@ -4209,7 +4209,7 @@ enum isl_ineq_type isl_tab_ineq_type(struct isl_tab *tab, isl_int *ineq)
 {
 	enum isl_ineq_type type = isl_ineq_error;
 	struct isl_tab_undo *snap = NULL;
-	int con;
+	isl_size con;
 	int row;
 
 	if (!tab)
