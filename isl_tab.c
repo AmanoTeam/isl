@@ -2005,14 +2005,15 @@ static struct isl_tab *add_eq(struct isl_tab *tab, isl_int *eq)
 {
 	int i;
 	int r;
+	int con;
 
 	if (!tab)
 		return NULL;
-	r = isl_tab_add_row(tab, eq);
-	if (r < 0)
+	con = isl_tab_add_row(tab, eq);
+	if (con < 0)
 		goto error;
 
-	r = tab->con[r].index;
+	r = tab->con[con].index;
 	i = isl_seq_first_non_zero(tab->mat->row[r] + 2 + tab->M + tab->n_dead,
 					tab->n_col - tab->n_dead);
 	isl_assert(tab->mat->ctx, i >= 0, goto error);
