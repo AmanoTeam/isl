@@ -2059,14 +2059,15 @@ int isl_tab_add_valid_eq(struct isl_tab *tab, isl_int *eq)
 {
 	struct isl_tab_var *var;
 	int r;
+	int con;
 
 	if (!tab)
 		return -1;
-	r = isl_tab_add_row(tab, eq);
-	if (r < 0)
+	con = isl_tab_add_row(tab, eq);
+	if (con < 0)
 		return -1;
 
-	var = &tab->con[r];
+	var = &tab->con[con];
 	r = var->index;
 	if (row_is_manifestly_zero(tab, r)) {
 		var->is_zero = 1;
