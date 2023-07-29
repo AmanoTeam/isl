@@ -1802,6 +1802,7 @@ int isl_tab_insert_var(struct isl_tab *tab, int r)
 /* Add a row to the tableau.  The row is given as an affine combination
  * of the original variables and needs to be expressed in terms of the
  * column variables.
+ * Return the corresponding index into the constraint array tab->con.
  *
  * This function assumes that at least one more row and at least
  * one more element in the constraint array are available in the tableau.
