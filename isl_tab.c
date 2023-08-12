@@ -2677,7 +2677,7 @@ __isl_give isl_basic_map *isl_basic_map_update_from_tab(
 		for (i = bmap->n_ineq - 1; i >= 0; --i) {
 			isl_bool is_eq, red;
 
-			is_eq = isl_tab_is_equality(tab, n_eq + i);
+			is_eq = isl_tab_ineq_is_equality(tab, i);
 			if (is_eq < 0)
 				return isl_basic_map_free(bmap);
 			if (is_eq) {
@@ -3298,7 +3298,7 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
 		isl_bool is_eq;
 		int con_i;
 
-		is_eq = isl_tab_is_equality(tab, bmap->n_eq + i);
+		is_eq = isl_tab_ineq_is_equality(tab, i);
 		if (is_eq < 0)
 			return isl_basic_map_free(bmap);
 		if (!is_eq)
@@ -3468,6 +3468,16 @@ isl_bool isl_tab_is_equality(struct isl_tab *tab, int con)
 		!isl_seq_any_non_zero(tab->mat->row[row] + off + tab->n_dead,
 					tab->n_col - tab->n_dead);
 	return isl_bool_ok(is_eq);
+}
+
+/* Does inequality constraint "ineq" represent an equality?
+ * That is, does it only attain the value zero?
+ */
+isl_bool isl_tab_ineq_is_equality(struct isl_tab *tab, int ineq)
+{
+	if (!tab)
+		return isl_bool_error;
+	return isl_tab_is_equality(tab, ineq_con(tab, ineq));
 }
 
 /* Return the minimal value of the affine expression "f" with denominator

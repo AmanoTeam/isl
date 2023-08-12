@@ -3515,7 +3515,7 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 		if (!tab)
 			continue;
 		n_eq = tab->n_eq;
-		is_eq = isl_tab_is_equality(tab, n_eq + row[i]);
+		is_eq = isl_tab_ineq_is_equality(tab, row[i]);
 		if (is_eq < 0)
 			return isl_basic_set_free(bset);
 		if (is_eq) {

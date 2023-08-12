@@ -1042,7 +1042,7 @@ static int tab_shift_cone(struct isl_tab *tab,
 		isl_bool is_eq;
 		struct isl_vec *row = NULL;
 
-		is_eq = isl_tab_is_equality(tab_cone, tab_cone->n_eq + i);
+		is_eq = isl_tab_ineq_is_equality(tab_cone, i);
 		if (is_eq < 0)
 			goto error;
 		if (is_eq)
