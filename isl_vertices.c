@@ -269,7 +269,7 @@ static isl_bool can_select(__isl_keep isl_basic_set *bset, int level,
 	isl_size ovar;
 	struct isl_tab_undo *snap;
 
-	red = isl_tab_is_redundant(tab, level);
+	red = isl_tab_ineq_is_redundant(tab, level);
 	if (red < 0)
 		return isl_bool_error;
 	if (red)
@@ -301,7 +301,7 @@ static isl_bool can_select(__isl_keep isl_basic_set *bset, int level,
 			continue;
 
 		is_eq = isl_tab_ineq_is_equality(tab, i);
-		red = isl_tab_is_redundant(tab, i);
+		red = isl_tab_ineq_is_redundant(tab, i);
 		if (is_eq < 0 || red < 0)
 			return isl_bool_error;
 		if (is_eq)

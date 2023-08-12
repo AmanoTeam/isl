@@ -2698,7 +2698,7 @@ __isl_give isl_basic_map *isl_basic_map_update_from_tab(
 				isl_basic_map_inequality_to_equality(bmap, i);
 				continue;
 			}
-			red = isl_tab_is_redundant(tab, n_eq + i);
+			red = isl_tab_ineq_is_redundant(tab, i);
 			if (red < 0)
 				return isl_basic_map_free(bmap);
 			if (red)
@@ -3592,6 +3592,15 @@ isl_bool isl_tab_is_redundant(struct isl_tab *tab, int con)
 		return isl_bool_true;
 	res = tab->con[con].is_row && tab->con[con].index < tab->n_redundant;
 	return isl_bool_ok(res);
+}
+
+/* Is the inequality constraint "ineq" marked as being redundant?
+ */
+isl_bool isl_tab_ineq_is_redundant(struct isl_tab *tab, int ineq)
+{
+	if (!tab)
+		return isl_bool_error;
+	return isl_tab_is_redundant(tab, ineq_con(tab, ineq));
 }
 
 /* Is variable "var" of "tab" fixed to a constant value by its row

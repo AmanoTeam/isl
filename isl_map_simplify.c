@@ -3495,7 +3495,6 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 {
 	int i;
 	unsigned n_ineq;
-	unsigned n_eq;
 	int found_equality = 0;
 
 	if (!bset)
@@ -3514,7 +3513,6 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 		}
 		if (!tab)
 			continue;
-		n_eq = tab->n_eq;
 		is_eq = isl_tab_ineq_is_equality(tab, row[i]);
 		if (is_eq < 0)
 			return isl_basic_set_free(bset);
@@ -3523,7 +3521,7 @@ static __isl_give isl_basic_set *update_ineq(__isl_take isl_basic_set *bset,
 			found_equality = 1;
 			continue;
 		}
-		red = isl_tab_is_redundant(tab, n_eq + row[i]);
+		red = isl_tab_ineq_is_redundant(tab, row[i]);
 		if (red < 0)
 			return isl_basic_set_free(bset);
 		if (red) {
@@ -3648,12 +3646,15 @@ static __isl_give isl_basic_set *uset_gist_full(__isl_take isl_basic_set *bset,
 		goto error;
 	for (i = bset->n_ineq - 1; i >= 0; --i) {
 		isl_basic_set *test;
-		isl_bool is_empty;
+		isl_bool red, is_empty;
 
 		if (row[i] < 0)
 			continue;
 		r = row[i];
-		if (tab->con[n_eq + r].is_redundant)
+		red = isl_tab_ineq_is_redundant(tab, r);
+		if (red < 0)
+			goto error;
+		if (red)
 			continue;
 		test = isl_basic_set_dup(combined);
 		test = isl_inequality_negate(test, r);
