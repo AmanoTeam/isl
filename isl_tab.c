@@ -2933,10 +2933,10 @@ int isl_tab_unrestrict(struct isl_tab *tab, int con)
 	return 0;
 }
 
-int isl_tab_select_facet(struct isl_tab *tab, int con)
+isl_stat isl_tab_select_facet(struct isl_tab *tab, int con)
 {
 	if (!tab)
-		return -1;
+		return isl_stat_error;
 
 	return cut_to_hyperplane(tab, &tab->con[con]);
 }
