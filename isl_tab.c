@@ -2804,34 +2804,35 @@ static isl_stat isl_tab_check_con(struct isl_tab *tab, int con)
  * even after the relaxation, so we need to restore it.
  * We therefore prefer to pivot a column up to a row, if possible.
  */
-int isl_tab_relax(struct isl_tab *tab, int con)
+isl_stat isl_tab_relax(struct isl_tab *tab, int con)
 {
 	struct isl_tab_var *var;
 
 	if (!tab)
-		return -1;
+		return isl_stat_error;
 
 	var = &tab->con[con];
 
 	if (var->is_row && (var->index < 0 || var->index < tab->n_redundant))
 		isl_die(tab->mat->ctx, isl_error_invalid,
-			"cannot relax redundant constraint", return -1);
+			"cannot relax redundant constraint",
+			return isl_stat_error);
 	if (!var->is_row && (var->index < 0 || var->index < tab->n_dead))
 		isl_die(tab->mat->ctx, isl_error_invalid,
-			"cannot relax dead constraint", return -1);
+			"cannot relax dead constraint", return isl_stat_error);
 
 	if (!var->is_row && !max_is_manifestly_unbounded(tab, var))
 		if (to_row(tab, var, 1) < 0)
-			return -1;
+			return isl_stat_error;
 	if (!var->is_row && !min_is_manifestly_unbounded(tab, var))
 		if (to_row(tab, var, -1) < 0)
-			return -1;
+			return isl_stat_error;
 
 	if (var->is_row) {
 		isl_int_add(tab->mat->row[var->index][1],
 		    tab->mat->row[var->index][1], tab->mat->row[var->index][0]);
 		if (restore_row(tab, var) < 0)
-			return -1;
+			return isl_stat_error;
 	} else {
 		int i;
 		unsigned off = 2 + tab->M;
@@ -2846,9 +2847,9 @@ int isl_tab_relax(struct isl_tab *tab, int con)
 	}
 
 	if (isl_tab_push_var(tab, isl_tab_undo_relax, var) < 0)
-		return -1;
+		return isl_stat_error;
 
-	return 0;
+	return isl_stat_ok;
 }
 
 /* Replace the variable v at position "pos" in the tableau "tab"
