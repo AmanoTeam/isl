@@ -648,7 +648,6 @@ static enum isl_change check_facets(int i, int j,
 {
 	int k, l;
 	struct isl_tab_undo *snap, *snap2;
-	unsigned n_eq = info[i].bmap->n_eq;
 
 	snap = isl_tab_snap(info[i].tab);
 	if (isl_tab_mark_rational(info[i].tab) < 0)
@@ -658,7 +657,7 @@ static enum isl_change check_facets(int i, int j,
 	for (k = 0; k < info[i].bmap->n_ineq; ++k) {
 		if (info[i].ineq[k] != STATUS_CUT)
 			continue;
-		if (isl_tab_select_facet(info[i].tab, n_eq + k) < 0)
+		if (isl_tab_ineq_select_facet(info[i].tab, k) < 0)
 			return isl_change_error;
 		for (l = 0; l < info[j].bmap->n_ineq; ++l) {
 			int stat;
@@ -1112,10 +1111,10 @@ static enum isl_change extend(int i, int j, int n, int *relax,
  * two basic maps by this extension.
  *
  * If any of the relaxed constraints turn out to be redundant, then bail out.
- * isl_tab_select_facet refuses to handle such constraints.  It may be
+ * isl_tab_ineq_select_facet refuses to handle such constraints.  It may be
  * possible to handle them anyway by making a distinction between
  * redundant constraints with a corresponding facet that still intersects
- * the set (allowing isl_tab_select_facet to handle them) and
+ * the set (allowing isl_tab_ineq_select_facet to handle them) and
  * those where the facet does not intersect the set (which can be ignored
  * because the empty facet is trivially included in the other disjunct).
  * However, relaxed constraints that turn out to be redundant should
@@ -1142,7 +1141,6 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 	int l;
 	isl_bool super;
 	struct isl_tab_undo *snap, *snap2;
-	unsigned n_eq = info[i].bmap->n_eq;
 
 	for (l = 0; l < n; ++l) {
 		isl_bool is_eq;
@@ -1174,7 +1172,7 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 	for (l = 0; l < n; ++l) {
 		if (isl_tab_rollback(info[i].tab, snap2) < 0)
 			return isl_change_error;
-		if (isl_tab_select_facet(info[i].tab, n_eq + relax[l]) < 0)
+		if (isl_tab_ineq_select_facet(info[i].tab, relax[l]) < 0)
 			return isl_change_error;
 		if (tighten_on_relaxed_facet(&info[i], n, relax, l) < 0)
 			return isl_change_error;
@@ -1586,7 +1584,7 @@ static isl_stat add_selected_wraps_around_facet(struct isl_wraps *wraps,
 
 	snap = isl_tab_snap(info->tab);
 
-	if (isl_tab_select_facet(info->tab, info->bmap->n_eq + k) < 0)
+	if (isl_tab_ineq_select_facet(info->tab, k) < 0)
 		return isl_stat_error;
 	if (isl_tab_detect_redundant(info->tab) < 0)
 		return isl_stat_error;
