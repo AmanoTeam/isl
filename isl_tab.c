@@ -2824,7 +2824,7 @@ static isl_stat isl_tab_check_con(struct isl_tab *tab, int con)
 	return isl_stat_ok;
 }
 
-/* Given a tableau "tab" and an inequality constraint "con" of the tableau,
+/* Given a tableau "tab" and an inequality constraint "ineq" of the tableau,
  * relax the inequality by one.  That is, the inequality r >= 0 is replaced
  * by r' = r + 1 >= 0.
  * If r is a row variable, we simply increase the constant term by one
@@ -2841,14 +2841,14 @@ static isl_stat isl_tab_check_con(struct isl_tab *tab, int con)
  * even after the relaxation, so we need to restore it.
  * We therefore prefer to pivot a column up to a row, if possible.
  */
-isl_stat isl_tab_relax(struct isl_tab *tab, int con)
+isl_stat isl_tab_ineq_relax(struct isl_tab *tab, int ineq)
 {
 	struct isl_tab_var *var;
 
 	if (!tab)
 		return isl_stat_error;
 
-	var = &tab->con[con];
+	var = &tab->con[ineq_con(tab, ineq)];
 
 	if (var->is_row && (var->index < 0 || var->index < tab->n_redundant))
 		isl_die(tab->mat->ctx, isl_error_invalid,
@@ -3887,7 +3887,7 @@ void isl_tab_clear_undo(struct isl_tab *tab)
 	tab->need_undo = 0;
 }
 
-/* Undo the operation performed by isl_tab_relax.
+/* Undo the operation performed by isl_tab_ineq_relax.
  */
 static isl_stat unrelax(struct isl_tab *tab, struct isl_tab_var *var)
 	WARN_UNUSED;

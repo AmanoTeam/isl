@@ -1156,7 +1156,7 @@ static enum isl_change is_relaxed_extension(int i, int j, int n, int *relax,
 
 	snap = isl_tab_snap(info[i].tab);
 	for (l = 0; l < n; ++l)
-		if (isl_tab_relax(info[i].tab, n_eq + relax[l]) < 0)
+		if (isl_tab_ineq_relax(info[i].tab, relax[l]) < 0)
 			return isl_change_error;
 	for (l = 0; l < n; ++l) {
 		isl_bool red;
