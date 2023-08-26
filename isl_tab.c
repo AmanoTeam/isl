@@ -1036,6 +1036,24 @@ int isl_tab_freeze_constraint(struct isl_tab *tab, int con)
 	return 0;
 }
 
+/* Return the first constraint position after the equality constraints.
+ *
+ * The equality constraints appear first among the list of constraints.
+ */
+static int after_eq(struct isl_tab *tab)
+{
+	return tab->n_eq;
+}
+
+/* Return the position of inequality constraint "ineq".
+ *
+ * The inequality constraints appear after the equality constraints.
+ */
+static int ineq_con(struct isl_tab *tab, int ineq)
+{
+	return after_eq(tab) + ineq;
+}
+
 /* Update the rows signs after a pivot of "row" and "col", with "row_sgn"
  * the original sign of the pivot element.
  * We only keep track of row signs during PILP solving and in this case
@@ -3278,6 +3296,7 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
 	n_eq = tab->n_eq;
 	for (i = bmap->n_ineq - 1; i >= 0; --i) {
 		isl_bool is_eq;
+		int con_i;
 
 		is_eq = isl_tab_is_equality(tab, bmap->n_eq + i);
 		if (is_eq < 0)
@@ -3285,9 +3304,10 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
 		if (!is_eq)
 			continue;
 		isl_basic_map_inequality_to_equality(bmap, i);
-		if (rotate_constraints_right(tab, 0, tab->n_eq + i + 1) < 0)
+		con_i = ineq_con(tab, i);
+		if (rotate_constraints_right(tab, 0, con_i + 1) < 0)
 			return isl_basic_map_free(bmap);
-		if (rotate_constraints_right(tab, tab->n_eq + i + 1,
+		if (rotate_constraints_right(tab, con_i + 1,
 					bmap->n_ineq - i) < 0)
 			return isl_basic_map_free(bmap);
 		tab->n_eq++;
@@ -3325,17 +3345,18 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
  */
 static isl_stat first_eq_to_ineq(struct isl_tab *tab, int ineq)
 {
-	unsigned n_ineq, n_eq;
+	unsigned n_ineq;
+	int con;
 
 	if (!tab)
 		return isl_stat_error;
 
 	n_ineq = tab->n_con - tab->n_eq;
 	tab->n_eq--;
-	n_eq = tab->n_eq;
-	if (rotate_constraints_left(tab, 0, n_eq + ineq + 1) < 0)
+	con = ineq_con(tab, ineq);
+	if (rotate_constraints_left(tab, 0, con + 1) < 0)
 		return isl_stat_error;
-	if (rotate_constraints_left(tab, n_eq + ineq + 1, n_ineq - ineq) < 0)
+	if (rotate_constraints_left(tab, con + 1, n_ineq - ineq) < 0)
 		return isl_stat_error;
 	return isl_stat_ok;
 }
