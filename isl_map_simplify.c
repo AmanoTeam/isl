@@ -3663,8 +3663,10 @@ static __isl_give isl_basic_set *uset_gist_full(__isl_take isl_basic_set *bset,
 		isl_basic_set_free(test);
 		if (is_empty < 0)
 			goto error;
-		if (is_empty)
-			tab->con[n_eq + r].is_redundant = 1;
+		if (is_empty) {
+			if (isl_tab_mark_ineq_redundant(tab, r) < 0)
+				goto error;
+		}
 	}
 	bset = update_ineq_free(bset, ineq, context, row, tab);
 	if (bset) {

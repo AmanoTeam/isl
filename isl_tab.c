@@ -3572,6 +3572,21 @@ enum isl_lp_result isl_tab_min(struct isl_tab *tab,
 	return res;
 }
 
+/* Mark the inequality constraint "ineq" as being redundant.
+ */
+isl_stat isl_tab_mark_ineq_redundant(struct isl_tab *tab, int ineq)
+{
+	int con;
+
+	if (!tab)
+		return isl_stat_error;
+	con = ineq_con(tab, ineq);
+	if (isl_tab_check_con(tab, con) < 0)
+		return isl_stat_error;
+	tab->con[con].is_redundant = 1;
+	return isl_stat_ok;
+}
+
 /* Is the constraint at position "con" marked as being redundant?
  * If it is marked as representing an equality, then it is not
  * considered to be redundant.
