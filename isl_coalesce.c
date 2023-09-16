@@ -3043,12 +3043,13 @@ static isl_bool same_divs(__isl_keep isl_basic_map *bmap1,
  */
 static isl_stat copy_ineq(struct isl_tab *tab, __isl_keep isl_basic_map *bmap)
 {
-	int i, n_ineq;
+	int i;
+	isl_size n_ineq;
 
-	if (!bmap)
+	n_ineq = isl_tab_n_ineq(tab);
+	if (n_ineq < 0 || !bmap)
 		return isl_stat_error;
 
-	n_ineq = tab->n_con - tab->n_eq;
 	for (i = n_ineq; i < bmap->n_ineq; ++i)
 		if (isl_tab_add_ineq(tab, bmap->ineq[i]) < 0)
 			return isl_stat_error;
@@ -3178,7 +3179,8 @@ static isl_stat fix_constant_divs(struct isl_coalesce_info *info,
 static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
 	int n, struct isl_expanded *expanded, __isl_take isl_basic_map *bmap)
 {
-	int i, n_ineq;
+	int i;
+	isl_size n_ineq;
 	unsigned n_eq;
 	struct isl_tab_undo *snap;
 	int any;
@@ -3202,7 +3204,9 @@ static isl_stat tab_insert_divs(struct isl_coalesce_info *info,
 
 	snap = isl_tab_snap(info->tab);
 
-	n_ineq = info->tab->n_con - info->tab->n_eq;
+	n_ineq = isl_tab_n_ineq(info->tab);
+	if (n_ineq < 0)
+		goto error;
 	if (copy_ineq(info->tab, bmap) < 0)
 		goto error;
 

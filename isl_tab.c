@@ -1054,6 +1054,20 @@ static int ineq_con(struct isl_tab *tab, int ineq)
 	return after_eq(tab) + ineq;
 }
 
+/* Return the number of inequality constraints of "tab".
+ *
+ * The inequality constraints appear last, so the number
+ * of inequality constraints is equal to the number constraints
+ * starting from the first inequality constraint.
+ */
+isl_size isl_tab_n_ineq(struct isl_tab *tab)
+{
+	if (!tab)
+		return isl_size_error;
+
+	return tab->n_con - ineq_con(tab, 0);
+}
+
 /* Update the rows signs after a pivot of "row" and "col", with "row_sgn"
  * the original sign of the pivot element.
  * We only keep track of row signs during PILP solving and in this case
@@ -3345,13 +3359,12 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
  */
 static isl_stat first_eq_to_ineq(struct isl_tab *tab, int ineq)
 {
-	unsigned n_ineq;
+	isl_size n_ineq;
 	int con;
 
-	if (!tab)
+	n_ineq = isl_tab_n_ineq(tab);
+	if (n_ineq < 0)
 		return isl_stat_error;
-
-	n_ineq = tab->n_con - tab->n_eq;
 	tab->n_eq--;
 	con = ineq_con(tab, ineq);
 	if (rotate_constraints_left(tab, 0, con + 1) < 0)
