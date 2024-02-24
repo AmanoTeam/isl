@@ -221,7 +221,6 @@ isl_stat isl_tab_track_bset(struct isl_tab *tab, __isl_take isl_basic_set *bset)
 	WARN_UNUSED;
 __isl_keep isl_basic_set *isl_tab_peek_bset(struct isl_tab *tab);
 
-isl_bool isl_tab_is_equality(struct isl_tab *tab, int con);
 isl_bool isl_tab_ineq_is_equality(struct isl_tab *tab, int ineq);
 isl_bool isl_tab_is_redundant(struct isl_tab *tab, int con);
 

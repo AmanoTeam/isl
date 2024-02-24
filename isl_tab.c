@@ -3445,7 +3445,7 @@ int isl_tab_detect_redundant(struct isl_tab *tab)
 	return 0;
 }
 
-isl_bool isl_tab_is_equality(struct isl_tab *tab, int con)
+static isl_bool isl_tab_is_equality(struct isl_tab *tab, int con)
 {
 	int row;
 	int is_eq;
