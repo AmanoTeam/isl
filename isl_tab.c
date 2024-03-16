@@ -1686,12 +1686,14 @@ static isl_stat close_row(struct isl_tab *tab, struct isl_tab_var *var,
  * This function assumes that at least one more row and at least
  * one more element in the constraint array are available in the tableau.
  */
-int isl_tab_allocate_con(struct isl_tab *tab)
+isl_size isl_tab_allocate_con(struct isl_tab *tab)
 {
 	int r;
 
-	isl_assert(tab->mat->ctx, tab->n_row < tab->mat->n_row, return -1);
-	isl_assert(tab->mat->ctx, tab->n_con < tab->max_con, return -1);
+	isl_assert(tab->mat->ctx, tab->n_row < tab->mat->n_row,
+		return isl_size_error);
+	isl_assert(tab->mat->ctx, tab->n_con < tab->max_con,
+		return isl_size_error);
 
 	r = tab->n_con;
 	tab->con[r].index = tab->n_row;
@@ -1706,7 +1708,7 @@ int isl_tab_allocate_con(struct isl_tab *tab)
 	tab->n_row++;
 	tab->n_con++;
 	if (isl_tab_push_var(tab, isl_tab_undo_allocate, &tab->con[r]) < 0)
-		return -1;
+		return isl_size_error;
 
 	return r;
 }
@@ -1825,7 +1827,7 @@ int isl_tab_insert_var(struct isl_tab *tab, int r)
 int isl_tab_add_row(struct isl_tab *tab, isl_int *line)
 {
 	int i;
-	int r;
+	isl_size r;
 	isl_int *row;
 	isl_int a, b;
 	unsigned off = 2 + tab->M;
@@ -2099,7 +2101,7 @@ int isl_tab_add_valid_eq(struct isl_tab *tab, isl_int *eq)
  */
 static int add_zero_row(struct isl_tab *tab)
 {
-	int r;
+	isl_size r;
 	isl_int *row;
 
 	r = isl_tab_allocate_con(tab);

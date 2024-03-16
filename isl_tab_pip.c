@@ -1858,7 +1858,7 @@ static int first_non_integer_row(struct isl_tab *tab, int *f)
 static int add_cut(struct isl_tab *tab, int row)
 {
 	int i;
-	int r;
+	isl_size r;
 	isl_int *r_row;
 	unsigned off = 2 + tab->M;
 
@@ -2229,7 +2229,7 @@ static int add_parametric_cut(struct isl_tab *tab, int row,
 	struct isl_vec *div;
 	int d;
 	int i;
-	int r;
+	isl_size r;
 	isl_int *r_row;
 	int col;
 	int n;
