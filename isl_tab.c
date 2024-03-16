@@ -1690,10 +1690,13 @@ isl_size isl_tab_allocate_con(struct isl_tab *tab)
 {
 	int r;
 
-	isl_assert(tab->mat->ctx, tab->n_row < tab->mat->n_row,
-		return isl_size_error);
-	isl_assert(tab->mat->ctx, tab->n_con < tab->max_con,
-		return isl_size_error);
+	if (tab->n_row >= tab->mat->n_row)
+		isl_die(isl_tab_get_ctx(tab), isl_error_internal,
+			"insufficient room for row", return isl_size_error);
+	if (tab->n_con >= tab->max_con)
+		isl_die(isl_tab_get_ctx(tab), isl_error_internal,
+			"insufficient room for constraint",
+			return isl_size_error);
 
 	r = tab->n_con;
 	tab->con[r].index = tab->n_row;
