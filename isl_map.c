@@ -10191,14 +10191,15 @@ __isl_give isl_basic_set *isl_basic_set_expand_divs(
 	return isl_basic_map_expand_divs(bset, div, exp);
 }
 
-/* Look for a div in dst that corresponds to the div "div" in src.
+/* Look for a div in dst at position "first" or later that corresponds
+ * to the div "div" in src.
  * The divs before "div" in src and dst are assumed to be the same.
  * 
  * Return the position of the corresponding div in dst
  * if there is one.  Otherwise, return a position beyond the integer divisions.
  * Return isl_size_error on error.
  */
-static isl_size find_div(__isl_keep isl_basic_map *dst,
+static isl_size find_div(__isl_keep isl_basic_map *dst, unsigned first,
 	__isl_keep isl_basic_map *src, unsigned div)
 {
 	int i;
@@ -10210,7 +10211,7 @@ static isl_size find_div(__isl_keep isl_basic_map *dst,
 	if (n_div < 0 || v_div < 0)
 		return isl_size_error;
 	isl_assert(dst->ctx, div <= n_div, return isl_size_error);
-	for (i = div; i < n_div; ++i)
+	for (i = first; i < n_div; ++i)
 		if (isl_seq_eq(dst->div[i], src->div[div], 1+1+v_div+div) &&
 		    !isl_seq_any_non_zero(dst->div[i] + 1 + 1 + v_div + div,
 						n_div - div))
@@ -10227,7 +10228,7 @@ static isl_size find_div(__isl_keep isl_basic_map *dst,
  * For an existentially quantified variable (without an explicit definition)
  * only an unconstrained existentially quantified variable
  * in the same positions is introduced.
- * The integer division of "src" are assumed to be ordered.
+ * The integer divisions of "src" are assumed to be ordered and unique.
  *
  * The integer divisions are swapped into the right position
  * (possibly after adding them first).  This may result
@@ -10271,7 +10272,17 @@ __isl_give isl_basic_map *isl_basic_map_align_divs(
 		known = isl_basic_map_div_is_known(src, i);
 		if (known < 0)
 			return isl_basic_map_free(dst);
-		j = known ? find_div(dst, src, i) : dst_n_div;
+		if (known) {
+			j = find_div(src, i + 1, src, i);
+			if (j < 0)
+				return isl_basic_map_free(dst);
+			if (j < src_n_div)
+				isl_die(isl_basic_map_get_ctx(src),
+					isl_error_internal,
+					"duplicate integer divisions",
+					return isl_basic_map_free(dst));
+		}
+		j = known ? find_div(dst, i, src, i) : dst_n_div;
 		if (j < 0)
 			dst = isl_basic_map_free(dst);
 		if (j == dst_n_div) {
