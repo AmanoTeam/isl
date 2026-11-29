@@ -6557,6 +6557,15 @@ static __isl_give isl_basic_map *reduce_coefficients(
  * the data used during the reduction is formulated in terms
  * of the original variables.
  *
+ * The variable elimination performed by isl_basic_map_gauss may also result
+ * in pairs of integer divisions with an identical representation.
+ * These need to be removed.  If this happens, then this may leave
+ * the equality constraints in a form that is different from row-echelon.
+ * Therefore isl_basic_map_gauss has to be called again.
+ * At this point, reduction needs to be applied again,
+ * but the data used for this reduction is no longer valid,
+ * so the entire function is called recursively.
+ *
  * Tightening may also result in some other constraints becoming
  * (rationally) redundant with respect to the tightened constraint
  * (in combination with other constraints).  The basic map may
@@ -6616,6 +6625,12 @@ __isl_give isl_basic_map *isl_basic_map_reduce_coefficients(
 			if (!empty)
 				bmap = reduce_coefficients(bmap, &data);
 			bmap = eliminate_divs_eq(bmap, &progress);
+			progress = 0;
+			bmap = remove_duplicate_divs(bmap, &progress);
+			if (progress) {
+				bmap = isl_basic_map_gauss(bmap, NULL);
+				bmap = isl_basic_map_reduce_coefficients(bmap);
+			}
 		}
 	}
 
