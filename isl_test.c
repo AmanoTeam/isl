@@ -1427,7 +1427,7 @@ int test_affine_hull(struct isl_ctx *ctx)
 			return -1);
 
 	/* Check that isl_map_affine_hull is not confused by
-	 * the reordering of divs in isl_map_align_divs.
+	 * any reordering of divs.
 	 */
 	str = "{ [a, b, c, 0] : exists (e0 = [(b)/32], e1 = [(c)/32]: "
 				"32e0 = b and 32e1 = c); "
