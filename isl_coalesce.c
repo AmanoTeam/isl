@@ -4161,7 +4161,9 @@ static int coalesce(isl_ctx *ctx, int n, struct isl_coalesce_info *info)
  * Since we detected implicit equalities without calling
  * isl_basic_map_gauss, we need to do it now.
  * Also call isl_basic_map_simplify if we may have lost the definition
- * of one or more integer divisions.
+ * of one or more integer divisions, or if isl_basic_map_gauss resulted
+ * in any changes to the internal representation, since this may result
+ * in duplicate integer divisions.
  * If a basic map is still equal to the one from which the corresponding "info"
  * entry was created, then redundant constraint and
  * implicit equality constraint detection have been performed
@@ -4176,6 +4178,8 @@ static __isl_give isl_map *update_basic_maps(__isl_take isl_map *map,
 		return NULL;
 
 	for (i = n - 1; i >= 0; --i) {
+		int progress = 0;
+
 		if (info[i].removed) {
 			isl_basic_map_free(map->p[i]);
 			if (i != map->n - 1)
@@ -4186,8 +4190,8 @@ static __isl_give isl_map *update_basic_maps(__isl_take isl_map *map,
 
 		info[i].bmap = isl_basic_map_update_from_tab(info[i].bmap,
 							info[i].tab);
-		info[i].bmap = isl_basic_map_gauss(info[i].bmap, NULL);
-		if (info[i].simplify)
+		info[i].bmap = isl_basic_map_gauss(info[i].bmap, &progress);
+		if (progress || info[i].simplify)
 			info[i].bmap = isl_basic_map_simplify(info[i].bmap);
 		info[i].bmap = isl_basic_map_finalize(info[i].bmap);
 		if (!info[i].bmap)
@@ -4214,8 +4218,8 @@ static __isl_give isl_map *update_basic_maps(__isl_take isl_map *map,
  * but it does make sure that only a single copy of the basic map
  * is affected.  This means that isl_basic_map_gauss may have
  * to be called at the end of the computation (in update_basic_maps)
- * on this single copy to ensure that
- * the basic maps are not left in an unexpected state.
+ * on this single copy (as well as a possible further simplification)
+ * to ensure that the basic maps are not left in an unexpected state.
  *
  * Since we are constructing the tableaus of the basic maps anyway,
  * we exploit them to detect implicit equalities and redundant constraints.
