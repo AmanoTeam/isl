@@ -3496,7 +3496,7 @@ error:
  * of those of info[j].bmap.  If so, we pass control over to
  * coalesce_with_expanded_divs.
  *
- * If "i" is not equal to -1, then "bmap" is equal to info[i].bmap.
+ * If "i" is not equal to -1, then "bmap_i" is equal to info[i].bmap.
  */
 static enum isl_change coalesce_after_aligning_divs(
 	__isl_keep isl_basic_map *bmap_i, int i, int j,
