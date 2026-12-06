@@ -4223,10 +4223,8 @@ __isl_give isl_map *isl_map_coalesce(__isl_take isl_map *map)
 		goto error;
 
 	for (i = 0; i < map->n; ++i) {
-		map->p[i] = isl_basic_map_reduce_coefficients(map->p[i]);
-		if (!map->p[i])
-			goto error;
 		info[i].bmap = isl_basic_map_copy(map->p[i]);
+		info[i].bmap = isl_basic_map_reduce_coefficients(info[i].bmap);
 		info[i].tab = isl_tab_from_basic_map(info[i].bmap, 0);
 		if (!info[i].tab)
 			goto error;
