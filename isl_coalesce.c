@@ -3495,12 +3495,10 @@ static enum isl_change coalesce_with_expanded_divs(
 	__isl_keep isl_basic_map *bmap, struct isl_coalesce_info *info_i,
 	struct isl_coalesce_info *info_j, __isl_keep isl_mat *div, int *exp)
 {
-	struct isl_coalesce_info_stat stat_i = { info_i };
 	enum isl_change change = isl_change_none;
 	struct isl_coalesce_info info_local;
+	struct isl_coalesce_info_stat stat_i = { &info_local };
 
-	if (!info_i)
-		stat_i.info = &info_local;
 	init_status(&stat_i.stat);
 	bmap = isl_basic_map_copy(bmap);
 	bmap = isl_basic_map_expand_divs(bmap, isl_mat_copy(div), exp);
@@ -3526,6 +3524,7 @@ static enum isl_change coalesce_with_expanded_divs(
 		change = isl_change_drop_second;
 	}
 
+	stat_i.info = info_i;
 	if (change == isl_change_none && info_i != NULL)
 		return coalesce_expand_tab_divs(bmap, &stat_i, info_j,
 								div, exp);
