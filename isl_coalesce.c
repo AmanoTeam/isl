@@ -310,26 +310,26 @@ static int count_ineq(struct isl_coalesce_stat *stat, int status)
 /* Are all non-redundant constraints of the basic map represented by "stat"
  * either valid or cut constraints with respect to the other basic map?
  */
-static int all_valid_or_cut(struct isl_coalesce_info_stat *stat)
+static int all_valid_or_cut(struct isl_coalesce_stat *stat)
 {
 	int i;
 
-	for (i = 0; i < 2 * stat->stat.n_eq; ++i) {
-		if (stat->stat.eq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < 2 * stat->n_eq; ++i) {
+		if (stat->eq[i] == STATUS_REDUNDANT)
 			continue;
-		if (stat->stat.eq[i] == STATUS_VALID)
+		if (stat->eq[i] == STATUS_VALID)
 			continue;
-		if (stat->stat.eq[i] == STATUS_CUT)
+		if (stat->eq[i] == STATUS_CUT)
 			continue;
 		return 0;
 	}
 
-	for (i = 0; i < stat->stat.n_ineq; ++i) {
-		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < stat->n_ineq; ++i) {
+		if (stat->ineq[i] == STATUS_REDUNDANT)
 			continue;
-		if (stat->stat.ineq[i] == STATUS_VALID)
+		if (stat->ineq[i] == STATUS_VALID)
 			continue;
-		if (stat->stat.ineq[i] == STATUS_CUT)
+		if (stat->ineq[i] == STATUS_CUT)
 			continue;
 		return 0;
 	}
@@ -2347,7 +2347,7 @@ static enum isl_change check_adj_eq(struct isl_coalesce_info_stat *stat_i,
 	/* j has an equality adjacent to an inequality in i */
 
 	if (count_ineq(&stat_i->stat, STATUS_ADJ_EQ) != 1) {
-		if (all_valid_or_cut(stat_i))
+		if (all_valid_or_cut(&stat_i->stat))
 			return can_wrap_in_set(stat_i, stat_j);
 		return isl_change_none;
 	}
