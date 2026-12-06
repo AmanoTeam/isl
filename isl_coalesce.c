@@ -2533,18 +2533,17 @@ static void clear_status(struct isl_coalesce_stat *stat)
  * valid for the other basic map, except for a single constraint
  * that is adjacent to an inequality constraint of the other basic map?
  */
-static int all_ineq_valid_or_single_adj_ineq(
-	struct isl_coalesce_info_stat *stat)
+static int all_ineq_valid_or_single_adj_ineq(struct isl_coalesce_stat *stat)
 {
 	int i;
 	int k = -1;
 
-	for (i = 0; i < stat->stat.n_ineq; ++i) {
-		if (stat->stat.ineq[i] == STATUS_REDUNDANT)
+	for (i = 0; i < stat->n_ineq; ++i) {
+		if (stat->ineq[i] == STATUS_REDUNDANT)
 			continue;
-		if (stat->stat.ineq[i] == STATUS_VALID)
+		if (stat->ineq[i] == STATUS_VALID)
 			continue;
-		if (stat->stat.ineq[i] != STATUS_ADJ_INEQ)
+		if (stat->ineq[i] != STATUS_ADJ_INEQ)
 			return 0;
 		if (k != -1)
 			return 0;
@@ -2573,7 +2572,7 @@ static enum isl_change separating_equality(
 	enum isl_change change = isl_change_none;
 
 	if (all(stat_j->stat.eq, 2 * stat_j->stat.n_eq, STATUS_VALID) &&
-	    all_ineq_valid_or_single_adj_ineq(stat_j))
+	    all_ineq_valid_or_single_adj_ineq(&stat_j->stat))
 		change = is_adj_ineq_extension(stat_j, stat_i);
 
 	clear_status(&stat_i->stat);
