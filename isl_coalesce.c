@@ -4120,9 +4120,10 @@ static int coalesce(isl_ctx *ctx, int n, struct isl_coalesce_info *info)
 	return 0;
 }
 
-/* Update the basic maps in "map" based on the information in "info".
- * In particular, remove the basic maps that have been marked removed and
- * update the others based on the information in the corresponding tableau.
+/* Recollect the basic maps in "map" based on the information in "info".
+ * In particular, move back the basic maps, which have been moved from "map"
+ * into "info", after updating them based on the information
+ * in the corresponding tableau, skipping those that have been marked removed.
  * Since we detected implicit equalities without calling
  * isl_basic_map_gauss, we need to do it now.
  * Also call isl_basic_map_simplify if we may have lost the definition
@@ -4142,7 +4143,6 @@ static __isl_give isl_map *update_basic_maps(__isl_take isl_map *map,
 
 	for (i = n - 1; i >= 0; --i) {
 		if (info[i].removed) {
-			isl_basic_map_free(map->p[i]);
 			if (i != map->n - 1)
 				map->p[i] = map->p[map->n - 1];
 			map->n--;
@@ -4161,7 +4161,6 @@ static __isl_give isl_map *update_basic_maps(__isl_take isl_map *map,
 			ISL_F_SET(info[i].bmap, ISL_BASIC_MAP_NO_IMPLICIT);
 			ISL_F_SET(info[i].bmap, ISL_BASIC_MAP_NO_REDUNDANT);
 		}
-		isl_basic_map_free(map->p[i]);
 		map->p[i] = info[i].bmap;
 		info[i].bmap = NULL;
 	}
@@ -4223,7 +4222,9 @@ __isl_give isl_map *isl_map_coalesce(__isl_take isl_map *map)
 		goto error;
 
 	for (i = 0; i < map->n; ++i) {
-		info[i].bmap = isl_basic_map_copy(map->p[i]);
+		info[i].bmap = map->p[i];
+		map->p[i] = NULL;
+
 		info[i].bmap = isl_basic_map_reduce_coefficients(info[i].bmap);
 		info[i].tab = isl_tab_from_basic_map(info[i].bmap, 0);
 		if (!info[i].tab)
