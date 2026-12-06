@@ -253,18 +253,18 @@ static int all(int *con, unsigned len, int status)
  * of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map?
  */
-static int any_eq(struct isl_coalesce_info_stat *stat, int status)
+static int any_eq(struct isl_coalesce_stat *stat, int status)
 {
-	return any(stat->stat.eq, 2 * stat->stat.n_eq, status);
+	return any(stat->eq, 2 * stat->n_eq, status);
 }
 
 /* Is there any inequality constraint in the description
  * of the basic map represented by "stat" that
  * has position "status" with respect to the other basic map?
  */
-static int any_ineq(struct isl_coalesce_info_stat *stat, int status)
+static int any_ineq(struct isl_coalesce_stat *stat, int status)
 {
-	return any(stat->stat.ineq, stat->stat.n_ineq, status);
+	return any(stat->ineq, stat->n_ineq, status);
 }
 
 /* Return the position of the first half on an equality constraint
@@ -274,9 +274,9 @@ static int any_ineq(struct isl_coalesce_info_stat *stat, int status)
  * plus zero for the negative half and plus one for the positive half.
  * Return -1 if there is no such entry.
  */
-static int find_eq(struct isl_coalesce_info_stat *stat, int status)
+static int find_eq(struct isl_coalesce_stat *stat, int status)
 {
-	return find(stat->stat.eq, 2 * stat->stat.n_eq, status);
+	return find(stat->eq, 2 * stat->n_eq, status);
 }
 
 /* Return the position of the first inequality constraint in the description
@@ -284,27 +284,27 @@ static int find_eq(struct isl_coalesce_info_stat *stat, int status)
  * has position "status" with respect to the other basic map.
  * Return -1 if there is no such entry.
  */
-static int find_ineq(struct isl_coalesce_info_stat *stat, int status)
+static int find_ineq(struct isl_coalesce_stat *stat, int status)
 {
-	return find(stat->stat.ineq, stat->stat.n_ineq, status);
+	return find(stat->ineq, stat->n_ineq, status);
 }
 
 /* Return the number of (halves of) equality constraints in the description
  * of the basic map represented by "stat" that
  * have position "status" with respect to the other basic map.
  */
-static int count_eq(struct isl_coalesce_info_stat *stat, int status)
+static int count_eq(struct isl_coalesce_stat *stat, int status)
 {
-	return count(stat->stat.eq, 2 * stat->stat.n_eq, status);
+	return count(stat->eq, 2 * stat->n_eq, status);
 }
 
 /* Return the number of inequality constraints in the description
  * of the basic map represented by "stat" that
  * have position "status" with respect to the other basic map.
  */
-static int count_ineq(struct isl_coalesce_info_stat *stat, int status)
+static int count_ineq(struct isl_coalesce_stat *stat, int status)
 {
-	return count(stat->stat.ineq, stat->stat.n_ineq, status);
+	return count(stat->ineq, stat->n_ineq, status);
 }
 
 /* Are all non-redundant constraints of the basic map represented by "stat"
@@ -1729,7 +1729,7 @@ static enum isl_change is_adj_ineq_extension(
 	isl_set *set_j;
 	isl_stat r;
 
-	k = find_ineq(stat_i, STATUS_ADJ_INEQ);
+	k = find_ineq(&stat_i->stat, STATUS_ADJ_INEQ);
 	if (k < 0)
 		isl_die(isl_basic_map_get_ctx(info_i->bmap), isl_error_internal,
 			"stat_i->ineq should have exactly one STATUS_ADJ_INEQ",
@@ -1804,14 +1804,16 @@ static enum isl_change check_adj_ineq(struct isl_coalesce_info_stat *stat_i,
 	int count_i, count_j;
 	int cut_i, cut_j;
 
-	count_i = count_ineq(stat_i, STATUS_ADJ_INEQ);
-	count_j = count_ineq(stat_j, STATUS_ADJ_INEQ);
+	count_i = count_ineq(&stat_i->stat, STATUS_ADJ_INEQ);
+	count_j = count_ineq(&stat_j->stat, STATUS_ADJ_INEQ);
 
 	if (count_i != 1 && count_j != 1)
 		return isl_change_none;
 
-	cut_i = any_eq(stat_i, STATUS_CUT) || any_ineq(stat_i, STATUS_CUT);
-	cut_j = any_eq(stat_j, STATUS_CUT) || any_ineq(stat_j, STATUS_CUT);
+	cut_i = any_eq(&stat_i->stat, STATUS_CUT) ||
+		any_ineq(&stat_i->stat, STATUS_CUT);
+	cut_j = any_eq(&stat_j->stat, STATUS_CUT) ||
+		any_ineq(&stat_j->stat, STATUS_CUT);
 
 	if (!cut_i && !cut_j && count_i == 1 && count_j == 1)
 		return fuse(stat_i, stat_j, NULL, 0, 0);
@@ -2171,7 +2173,8 @@ static enum isl_change can_wrap_in_set(struct isl_coalesce_info_stat *stat_i,
 	    ISL_F_ISSET(info_j->bmap, ISL_BASIC_MAP_RATIONAL))
 		return isl_change_none;
 
-	n = count_eq(stat_i, STATUS_CUT) + count_ineq(stat_i, STATUS_CUT);
+	n = count_eq(&stat_i->stat, STATUS_CUT) +
+	    count_ineq(&stat_i->stat, STATUS_CUT);
 	if (n == 0)
 		return isl_change_none;
 
@@ -2291,9 +2294,9 @@ static enum isl_change check_single_adj_eq(
 	isl_ctx *ctx;
 	isl_bool try_relax;
 
-	n_cut = count_ineq(stat_i, STATUS_CUT);
+	n_cut = count_ineq(&stat_i->stat, STATUS_CUT);
 
-	k = find_ineq(stat_i, STATUS_ADJ_EQ);
+	k = find_ineq(&stat_i->stat, STATUS_ADJ_EQ);
 
 	if (n_cut > 0) {
 		ctx = isl_basic_map_get_ctx(stat_i->info->bmap);
@@ -2333,26 +2336,26 @@ static enum isl_change check_single_adj_eq(
 static enum isl_change check_adj_eq(struct isl_coalesce_info_stat *stat_i,
 	struct isl_coalesce_info_stat *stat_j)
 {
-	if (any_eq(stat_i, STATUS_ADJ_INEQ) &&
-	    any_eq(stat_j, STATUS_ADJ_INEQ))
+	if (any_eq(&stat_i->stat, STATUS_ADJ_INEQ) &&
+	    any_eq(&stat_j->stat, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
-	if (any_eq(stat_i, STATUS_ADJ_INEQ))
+	if (any_eq(&stat_i->stat, STATUS_ADJ_INEQ))
 		return check_adj_eq(stat_j, stat_i);
 
 	/* j has an equality adjacent to an inequality in i */
 
-	if (count_ineq(stat_i, STATUS_ADJ_EQ) != 1) {
+	if (count_ineq(&stat_i->stat, STATUS_ADJ_EQ) != 1) {
 		if (all_valid_or_cut(stat_i))
 			return can_wrap_in_set(stat_i, stat_j);
 		return isl_change_none;
 	}
-	if (any_eq(stat_i, STATUS_CUT))
+	if (any_eq(&stat_i->stat, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(stat_j, STATUS_ADJ_EQ) ||
-	    any_ineq(stat_i, STATUS_ADJ_INEQ) ||
-	    any_ineq(stat_j, STATUS_ADJ_INEQ))
+	if (any_ineq(&stat_j->stat, STATUS_ADJ_EQ) ||
+	    any_ineq(&stat_i->stat, STATUS_ADJ_INEQ) ||
+	    any_ineq(&stat_j->stat, STATUS_ADJ_INEQ))
 		/* ADJ EQ TOO MANY */
 		return isl_change_none;
 
@@ -2377,16 +2380,16 @@ static enum isl_change check_ineq_adj_eq(struct isl_coalesce_info_stat *stat_i,
 {
 	int k;
 
-	if (any_eq(stat_i, STATUS_CUT))
+	if (any_eq(&stat_i->stat, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(stat_i, STATUS_CUT))
+	if (any_ineq(&stat_i->stat, STATUS_CUT))
 		return isl_change_none;
-	if (any_ineq(stat_i, STATUS_ADJ_INEQ))
+	if (any_ineq(&stat_i->stat, STATUS_ADJ_INEQ))
 		return isl_change_none;
-	if (count_ineq(stat_i, STATUS_ADJ_EQ) != 1)
+	if (count_ineq(&stat_i->stat, STATUS_ADJ_EQ) != 1)
 		return isl_change_none;
 
-	k = find_ineq(stat_i, STATUS_ADJ_EQ);
+	k = find_ineq(&stat_i->stat, STATUS_ADJ_EQ);
 
 	return can_wrap_in_facet(stat_i, stat_j, k, 0);
 }
@@ -2429,10 +2432,10 @@ static enum isl_change check_eq_adj_eq(struct isl_coalesce_info_stat *stat_i,
 
 	if (total < 0)
 		return isl_change_error;
-	if (count_eq(stat_i, STATUS_ADJ_EQ) != 1)
+	if (count_eq(&stat_i->stat, STATUS_ADJ_EQ) != 1)
 		detect_equalities = 1;
 
-	k = find_eq(stat_i, STATUS_ADJ_EQ);
+	k = find_eq(&stat_i->stat, STATUS_ADJ_EQ);
 
 	set_i = set_from_updated_bmap(info_i);
 	set_j = set_from_updated_bmap(info_j);
@@ -2675,12 +2678,12 @@ static enum isl_change coalesce_local_pair_reuse(
 
 	if (set_ineq_status_in(stat_i, info_j->tab) < 0)
 		goto error;
-	if (any_ineq(stat_i, STATUS_SEPARATE))
+	if (any_ineq(&stat_i->stat, STATUS_SEPARATE))
 		goto done;
 
 	if (set_ineq_status_in(&stat_j, info_i->tab) < 0)
 		goto error;
-	if (any_ineq(&stat_j, STATUS_SEPARATE))
+	if (any_ineq(&stat_j.stat, STATUS_SEPARATE))
 		goto done;
 
 	if (set_eq_status_in(stat_i, info_j->tab) < 0)
@@ -2688,9 +2691,9 @@ static enum isl_change coalesce_local_pair_reuse(
 	if (set_eq_status_in(&stat_j, info_i->tab) < 0)
 		goto error;
 
-	if (any_eq(stat_i, STATUS_SEPARATE))
+	if (any_eq(&stat_i->stat, STATUS_SEPARATE))
 		return separating_equality(stat_i, &stat_j);
-	if (any_eq(&stat_j, STATUS_SEPARATE))
+	if (any_eq(&stat_j.stat, STATUS_SEPARATE))
 		return separating_equality(&stat_j, stat_i);
 
 	if (all(stat_i->stat.eq, 2 * stat_i->stat.n_eq, STATUS_VALID) &&
@@ -2701,23 +2704,23 @@ static enum isl_change coalesce_local_pair_reuse(
 		   all(stat_j.stat.ineq, stat_j.stat.n_ineq, STATUS_VALID)) {
 		drop(info_i);
 		change = isl_change_drop_first;
-	} else if (any_eq(stat_i, STATUS_ADJ_EQ)) {
+	} else if (any_eq(&stat_i->stat, STATUS_ADJ_EQ)) {
 		change = check_eq_adj_eq(stat_i, &stat_j);
-	} else if (any_eq(&stat_j, STATUS_ADJ_EQ)) {
+	} else if (any_eq(&stat_j.stat, STATUS_ADJ_EQ)) {
 		change = check_eq_adj_eq(&stat_j, stat_i);
-	} else if (any_eq(stat_i, STATUS_ADJ_INEQ) ||
-		   any_eq(&stat_j, STATUS_ADJ_INEQ)) {
+	} else if (any_eq(&stat_i->stat, STATUS_ADJ_INEQ) ||
+		   any_eq(&stat_j.stat, STATUS_ADJ_INEQ)) {
 		change = check_adj_eq(stat_i, &stat_j);
-	} else if (any_ineq(stat_i, STATUS_ADJ_EQ)) {
+	} else if (any_ineq(&stat_i->stat, STATUS_ADJ_EQ)) {
 		change = check_ineq_adj_eq(stat_i, &stat_j);
-	} else if (any_ineq(&stat_j, STATUS_ADJ_EQ)) {
+	} else if (any_ineq(&stat_j.stat, STATUS_ADJ_EQ)) {
 		change = check_ineq_adj_eq(&stat_j, stat_i);
-	} else if (any_ineq(stat_i, STATUS_ADJ_INEQ) ||
-		   any_ineq(&stat_j, STATUS_ADJ_INEQ)) {
+	} else if (any_ineq(&stat_i->stat, STATUS_ADJ_INEQ) ||
+		   any_ineq(&stat_j.stat, STATUS_ADJ_INEQ)) {
 		change = check_adj_ineq(stat_i, &stat_j);
 	} else {
-		if (!any_eq(stat_i, STATUS_CUT) &&
-		    !any_eq(&stat_j, STATUS_CUT))
+		if (!any_eq(&stat_i->stat, STATUS_CUT) &&
+		    !any_eq(&stat_j.stat, STATUS_CUT))
 			change = check_facets(stat_i, &stat_j);
 		if (change == isl_change_none)
 			change = check_wrap(stat_i, &stat_j);
@@ -3497,12 +3500,12 @@ static enum isl_change coalesce_with_expanded_divs(
 	info_local.bmap = bmap;
 	if (set_bmap_eq_status_in(&stat_i.stat, bmap, info_j->tab) < 0)
 		goto error;
-	if (any_eq(&stat_i, STATUS_SEPARATE))
+	if (any_eq(&stat_i.stat, STATUS_SEPARATE))
 		goto done;
 
 	if (set_bmap_ineq_status_in(&stat_i.stat, bmap, NULL, info_j->tab) < 0)
 		goto error;
-	if (any_ineq(&stat_i, STATUS_SEPARATE))
+	if (any_ineq(&stat_i.stat, STATUS_SEPARATE))
 		goto done;
 
 	if (all(stat_i.stat.eq, 2 * stat_i.stat.n_eq, STATUS_VALID) &&
