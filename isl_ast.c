@@ -2619,7 +2619,7 @@ __isl_give isl_printer *isl_printer_print_ast_expr(__isl_take isl_printer *p,
 #undef KEY_ERROR
 #define KEY_ERROR	isl_ast_expr_op_error
 #undef KEY_END
-#define KEY_END		(isl_ast_expr_op_address_of + 1)
+#define KEY_END		(isl_ast_expr_op_last + 1)
 #undef KEY_STR
 #define KEY_STR		op_str
 #undef KEY_EXTRACT
