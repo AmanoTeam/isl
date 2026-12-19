@@ -680,6 +680,7 @@ class ast_expr {
  public:
   inline /* implicit */ ast_expr();
   inline /* implicit */ ast_expr(const ast_expr &obj);
+  inline explicit ast_expr(isl::ctx ctx, const std::string &str);
   inline ast_expr &operator=(ast_expr obj);
   inline ~ast_expr();
   inline __isl_give isl_ast_expr *copy() const &;
@@ -6704,6 +6705,16 @@ ast_expr::ast_expr(const ast_expr &obj)
   ptr = obj.copy();
   if (!ptr)
     exception::throw_last_error(saved_ctx);
+}
+
+ast_expr::ast_expr(isl::ctx ctx, const std::string &str)
+{
+  auto saved_ctx = ctx;
+  options_scoped_set_on_error saved_on_error(saved_ctx, exception::on_error);
+  auto res = isl_ast_expr_read_from_str(ctx.release(), str.c_str());
+  if (!res)
+    exception::throw_last_error(saved_ctx);
+  ptr = res;
 }
 
 ast_expr &ast_expr::operator=(ast_expr obj) {

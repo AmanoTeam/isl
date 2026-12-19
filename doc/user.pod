@@ -12329,6 +12329,12 @@ from the same C<isl_ast_node> using the following functions.
 	__isl_give isl_id *isl_ast_node_get_annotation(
 		__isl_keep isl_ast_node *node);
 
+An AST expression can be read from input using the following function.
+
+	#include <isl/ast.h>
+	__isl_give isl_ast_expr *isl_ast_expr_read_from_str(
+		isl_ctx *ctx, const char *str);
+
 Basic printing can be performed using the following functions.
 
 	#include <isl/ast.h>

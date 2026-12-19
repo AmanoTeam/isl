@@ -2860,6 +2860,10 @@ __isl_give isl_ast_expr *isl_stream_read_ast_expr(__isl_keep isl_stream *s)
 	return expr;
 }
 
+#undef TYPE_BASE
+#define TYPE_BASE	ast_expr
+#include "isl_read_from_str_templ.c"
+
 static __isl_give isl_printer *print_ast_node_isl(__isl_take isl_printer *p,
 	__isl_keep isl_ast_node *node);
 

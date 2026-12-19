@@ -5715,6 +5715,10 @@ class ast_expr(object):
             self.ctx = keywords["ctx"]
             self.ptr = keywords["ptr"]
             return
+        if len(args) == 1 and type(args[0]) == str:
+            self.ctx = Context.getDefaultInstance()
+            self.ptr = isl.isl_ast_expr_read_from_str(self.ctx, args[0].encode('ascii'))
+            return
         if len(args) == 1 and isinstance(args[0], ast_expr_op):
             self.ctx = args[0].ctx
             self.ptr = isl.isl_ast_expr_copy(args[0].ptr)
@@ -5772,6 +5776,8 @@ class ast_expr(object):
         libc.free(res)
         return string
 
+isl.isl_ast_expr_read_from_str.restype = c_void_p
+isl.isl_ast_expr_read_from_str.argtypes = [Context, c_char_p]
 isl.isl_ast_expr_to_C_str.restype = POINTER(c_char)
 isl.isl_ast_expr_to_C_str.argtypes = [c_void_p]
 isl.isl_ast_expr_copy.restype = c_void_p
