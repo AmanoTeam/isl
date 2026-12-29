@@ -11,12 +11,14 @@
 #include <isl/ctx.h>
 #include <isl/options.h>
 
+#include <exception>
 #include <functional>
 #include <memory>
 #include <ostream>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #if __cplusplus >= 201703L
 #include <any>
