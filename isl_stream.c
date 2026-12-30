@@ -298,11 +298,14 @@ static int isl_stream_push_char(__isl_keep isl_stream *s, int c)
 {
 	if (s->len >= s->size) {
 		char *buffer;
-		s->size = (3*s->size)/2;
-		buffer = isl_realloc_array(s->ctx, s->buffer, char, s->size);
+		size_t size;
+
+		size = (3*s->size)/2;
+		buffer = isl_realloc_array(s->ctx, s->buffer, char, size);
 		if (!buffer)
 			return -1;
 		s->buffer = buffer;
+		s->size = size;
 	}
 	s->buffer[s->len++] = c;
 	return 0;

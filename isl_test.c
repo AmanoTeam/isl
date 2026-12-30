@@ -46,6 +46,23 @@
 
 #define ARRAY_SIZE(array) (sizeof(array)/sizeof(*array))
 
+/* Parse a space with a long tuple name that requires a reallocation
+ * inside the stream.
+ */
+static isl_stat test_parse_space(isl_ctx *ctx)
+{
+	char buffer[300];
+	isl_space *space;
+
+	snprintf(buffer, sizeof(buffer), "{ s%0*d[] }", 260, 0);
+	space = isl_space_read_from_str(ctx, buffer);
+	isl_space_free(space);
+	if (!space)
+		return isl_stat_error;
+
+	return isl_stat_ok;
+}
+
 static char *get_filename(isl_ctx *ctx, const char *name, const char *suffix) {
 	char *filename;
 	int length;
@@ -488,6 +505,8 @@ int test_parse(struct isl_ctx *ctx)
 	isl_map *map, *map2;
 	const char *str, *str2;
 
+	if (test_parse_space(ctx) < 0)
+		return -1;
 	if (test_parse_multi_val(ctx, "{ A[B[2] -> C[5, 7]] }") < 0)
 		return -1;
 	if (test_parse_multi_val(ctx, "[n] -> { [2] }") < 0)
