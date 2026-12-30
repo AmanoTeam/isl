@@ -478,7 +478,8 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 				goto error;
 		if (c != -1)
 			isl_stream_ungetc(s, c);
-		isl_stream_push_char(s, '\0');
+		if (isl_stream_push_char(s, '\0'))
+			goto error;
 		isl_int_read(tok->u.v, s->buffer);
 		if (minus && isl_int_is_zero(tok->u.v)) {
 			tok->col++;
@@ -495,17 +496,22 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		tok = isl_token_new(s->ctx, line, col, old_line != line);
 		if (!tok)
 			return NULL;
-		isl_stream_push_char(s, c);
+		tok->type = ISL_TOKEN_ERROR;
+		if (isl_stream_push_char(s, c))
+			goto error;
 		while ((c = isl_stream_getc(s)) != -1 &&
 				(isalnum(c) || c == '_'))
-			isl_stream_push_char(s, c);
+			if (isl_stream_push_char(s, c))
+				goto error;
 		if (c != -1)
 			isl_stream_ungetc(s, c);
 		while ((c = isl_stream_getc(s)) != -1 && c == '\'')
-			isl_stream_push_char(s, c);
+			if (isl_stream_push_char(s, c))
+				goto error;
 		if (c != -1)
 			isl_stream_ungetc(s, c);
-		isl_stream_push_char(s, '\0');
+		if (isl_stream_push_char(s, '\0'))
+			goto error;
 		tok->type = check_keywords(s);
 		if (tok->type != ISL_TOKEN_IDENT)
 			tok->is_keyword = 1;
@@ -521,12 +527,14 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		tok->type = ISL_TOKEN_STRING;
 		tok->u.s = NULL;
 		while ((c = isl_stream_getc(s)) != -1 && c != '"' && c != '\n')
-			isl_stream_push_char(s, c);
+			if (isl_stream_push_char(s, c))
+				goto error;
 		if (c != '"') {
 			isl_stream_error(s, NULL, "unterminated string");
 			goto error;
 		}
-		isl_stream_push_char(s, '\0');
+		if (isl_stream_push_char(s, '\0'))
+			goto error;
 		tok->u.s = strdup(s->buffer);
 		return tok;
 	}
