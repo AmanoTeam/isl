@@ -4365,13 +4365,11 @@ static __isl_give isl_ast_graft_list *generate_shifted_component_from_list(
  */
 static int dim_is_fixed(__isl_keep isl_set *set, int pos)
 {
-	int fixed;
+	isl_bool fixed;
 	isl_val *v;
 
 	v = isl_set_plain_get_val_if_fixed(set, isl_dim_set, pos);
-	if (!v)
-		return -1;
-	fixed = !isl_val_is_nan(v);
+	fixed = isl_bool_not(isl_val_is_nan(v));
 	isl_val_free(v);
 
 	return fixed;

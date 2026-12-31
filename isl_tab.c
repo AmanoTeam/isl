@@ -3338,8 +3338,8 @@ __isl_give isl_basic_map *isl_tab_make_equalities_explicit(struct isl_tab *tab,
 					bmap->n_ineq - i) < 0)
 			return isl_basic_map_free(bmap);
 		tab->n_eq++;
-		if (tab->need_undo)
-			isl_tab_push_ineq_to_eq(tab, i);
+		if (isl_tab_push_ineq_to_eq(tab, i) < 0)
+			return isl_basic_map_free(bmap);
 	}
 
 	if (!tab->need_undo && n_eq != tab->n_eq)

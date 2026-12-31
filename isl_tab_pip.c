@@ -3661,9 +3661,9 @@ static struct isl_context *isl_context_gbr_alloc(__isl_keep isl_basic_set *dom)
 	cgbr->cone = NULL;
 	cgbr->tab = isl_tab_from_basic_set(dom, 1);
 	cgbr->tab = isl_tab_init_samples(cgbr->tab);
+	check_gbr_integer_feasible(cgbr);
 	if (!cgbr->tab)
 		goto error;
-	check_gbr_integer_feasible(cgbr);
 
 	return &cgbr->context;
 error:
