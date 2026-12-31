@@ -387,6 +387,20 @@ int isl_stream_skip_line(__isl_keep isl_stream *s)
 	return c == -1 ? -1 : 0;
 }
 
+/* Set the string representation of "tok" to a copy of "s".
+ */
+static struct isl_token *token_set_str(isl_ctx *ctx, struct isl_token *tok,
+	const char *s)
+{
+	if (!tok)
+		return NULL;
+	tok->u.s = strdup(s);
+	if (tok->u.s)
+		return tok;
+	isl_token_free(tok);
+	isl_die(ctx, isl_error_alloc, "allocation failure", return NULL);
+}
+
 static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 {
 	int c;
@@ -452,9 +466,8 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 			tok = isl_token_new(s->ctx, line, col, old_line != line);
 			if (!tok)
 				return NULL;
-			tok->u.s = strdup("->");
 			tok->type = ISL_TOKEN_TO;
-			return tok;
+			return token_set_str(s->ctx, tok, "->");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
@@ -515,10 +528,7 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		tok->type = check_keywords(s);
 		if (tok->type != ISL_TOKEN_IDENT)
 			tok->is_keyword = 1;
-		tok->u.s = strdup(s->buffer);
-		if (!tok->u.s)
-			goto error;
-		return tok;
+		return token_set_str(s->ctx, tok, s->buffer);
 	}
 	if (c == '"') {
 		tok = isl_token_new(s->ctx, line, col, old_line != line);
@@ -535,8 +545,7 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		}
 		if (isl_stream_push_char(s, '\0'))
 			goto error;
-		tok->u.s = strdup(s->buffer);
-		return tok;
+		return token_set_str(s->ctx, tok, s->buffer);
 	}
 	if (c == '=') {
 		int c;
@@ -544,9 +553,8 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '=') {
-			tok->u.s = strdup("==");
 			tok->type = ISL_TOKEN_EQ_EQ;
-			return tok;
+			return token_set_str(s->ctx, tok, "==");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
@@ -559,9 +567,8 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '=') {
-			tok->u.s = strdup(":=");
 			tok->type = ISL_TOKEN_DEF;
-			return tok;
+			return token_set_str(s->ctx, tok, ":=");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
@@ -574,20 +581,18 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '=') {
-			tok->u.s = strdup(">=");
 			tok->type = ISL_TOKEN_GE;
-			return tok;
+			return token_set_str(s->ctx, tok, ">=");
 		} else if (c == '>') {
 			if ((c = isl_stream_getc(s)) == '=') {
-				tok->u.s = strdup(">>=");
 				tok->type = ISL_TOKEN_LEX_GE;
-				return tok;
+				return token_set_str(s->ctx, tok, ">>=");
 			}
-			tok->u.s = strdup(">>");
 			tok->type = ISL_TOKEN_LEX_GT;
+			tok = token_set_str(s->ctx, tok, ">>");
 		} else {
-			tok->u.s = strdup(">");
 			tok->type = ISL_TOKEN_GT;
+			tok = token_set_str(s->ctx, tok, ">");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
@@ -599,20 +604,18 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '=') {
-			tok->u.s = strdup("<=");
 			tok->type = ISL_TOKEN_LE;
-			return tok;
+			return token_set_str(s->ctx, tok, "<=");
 		} else if (c == '<') {
 			if ((c = isl_stream_getc(s)) == '=') {
-				tok->u.s = strdup("<<=");
 				tok->type = ISL_TOKEN_LEX_LE;
-				return tok;
+				return token_set_str(s->ctx, tok, "<<=");
 			}
-			tok->u.s = strdup("<<");
 			tok->type = ISL_TOKEN_LEX_LT;
+			tok = token_set_str(s->ctx, tok, "<<");
 		} else {
-			tok->u.s = strdup("<");
 			tok->type = ISL_TOKEN_LT;
+			tok = token_set_str(s->ctx, tok, "<");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
@@ -624,10 +627,10 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 			return NULL;
 		tok->type = ISL_TOKEN_AND;
 		if ((c = isl_stream_getc(s)) != '&' && c != -1) {
-			tok->u.s = strdup("&");
 			isl_stream_ungetc(s, c);
+			tok = token_set_str(s->ctx, tok, "&");
 		} else
-			tok->u.s = strdup("&&");
+			tok = token_set_str(s->ctx, tok, "&&");
 		return tok;
 	}
 	if (c == '|') {
@@ -636,10 +639,10 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 			return NULL;
 		tok->type = ISL_TOKEN_OR;
 		if ((c = isl_stream_getc(s)) != '|' && c != -1) {
-			tok->u.s = strdup("|");
 			isl_stream_ungetc(s, c);
+			tok = token_set_str(s->ctx, tok, "|");
 		} else
-			tok->u.s = strdup("||");
+			tok = token_set_str(s->ctx, tok, "||");
 		return tok;
 	}
 	if (c == '/') {
@@ -647,13 +650,11 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '\\') {
-			tok->u.s = strdup("/\\");
 			tok->type = ISL_TOKEN_AND;
-			return tok;
+			return token_set_str(s->ctx, tok, "/\\");
 		} else if (c == '/') {
-			tok->u.s = strdup("//");
 			tok->type = ISL_TOKEN_INT_DIV;
-			return tok;
+			return token_set_str(s->ctx, tok, "//");
 		} else {
 			tok->type = (enum isl_token_type) '/';
 		}
@@ -669,8 +670,8 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 			tok->type = (enum isl_token_type) '\\';
 			isl_stream_ungetc(s, c);
 		} else {
-			tok->u.s = strdup("\\/");
 			tok->type = ISL_TOKEN_OR;
+			tok = token_set_str(s->ctx, tok, "\\/");
 		}
 		return tok;
 	}
@@ -679,12 +680,11 @@ static struct isl_token *next_token(__isl_keep isl_stream *s, int same_line)
 		if (!tok)
 			return NULL;
 		if ((c = isl_stream_getc(s)) == '=') {
-			tok->u.s = strdup("!=");
 			tok->type = ISL_TOKEN_NE;
-			return tok;
+			return token_set_str(s->ctx, tok, "!=");
 		} else {
 			tok->type = ISL_TOKEN_NOT;
-			tok->u.s = strdup("!");
+			tok = token_set_str(s->ctx, tok, "!");
 		}
 		if (c != -1)
 			isl_stream_ungetc(s, c);
